@@ -12,7 +12,8 @@ Hust 是面向 Rust、C、C# 与 Go 的源到源转译语言。当前仓库包�
 | C# 语言核 | `hust_csharp` | 0.1.4.20261129120000 |
 | Go 语言核 | `hust_go` | 0.1.3.20261129120000 |
 
-版本变更与历史见 [`hust_version_history.md`](hust_version_history.md)。
+版本变更与历史见 [`hust_version_history.md`](hust_version_history.md)（中英双语 /
+bilingual）。
 
 ## 仓库布局
 
