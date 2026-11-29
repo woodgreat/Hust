@@ -1,0 +1,33 @@
+use GO.fmt.*;
+
+interface Named {
+    public name();
+}
+
+interface Container {
+    public item get(index);
+}
+
+class Box implements Named, Container {
+    String label;
+
+    public Box(String l) {
+        this.label = l;
+    }
+
+    public String name() {
+        return this.label;
+    }
+
+    public String get(index) {
+        return this.label + index;
+    }
+}
+
+void main() {
+    Named n = new Box("gold");
+    fmt.Println(n.name());
+
+    Container c = new Box("silver");
+    fmt.Println(c.get(2));
+}

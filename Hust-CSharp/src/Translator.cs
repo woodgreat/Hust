@@ -37,6 +37,15 @@ public class Translator
     private HashSet<string> _defaultCtorClasses = new();
     private readonly Dictionary<string, int> _functionArity = new();
 
+    // P1 boundaries: hierarchy, dynamic arrays, and local shadowing.
+    private readonly Dictionary<string, string> _baseClasses = new();
+    private readonly HashSet<string> _classesWithSubclasses = new();
+    private readonly Dictionary<string, HashSet<string>> _classMethodKeys = new();
+    private readonly HashSet<string> _dynamicArrayVars = new();
+    private readonly List<Dictionary<string, string>> _localScopes = new();
+    private int _shadowCounter;
+    private bool _needsListHelpers;
+
     // Type pattern shared by declarations and methods. Class/enum names are
     // capitalized; primitives cover Hust and C# spellings.
     private const string PrimitiveTypes =
@@ -112,6 +121,13 @@ public class Translator
             _inClass = false;
             _inMethod = false;
             _braceDepth = 0;
+            _baseClasses.Clear();
+            _classesWithSubclasses.Clear();
+            _classMethodKeys.Clear();
+            _dynamicArrayVars.Clear();
+            _localScopes.Clear();
+            _shadowCounter = 0;
+            _needsListHelpers = false;
             
             // Step 1: Preprocess (protect strings/comments, normalize blocks)
             var (processed, dialect) = _preprocessor.Process(source);
@@ -140,7 +156,6 @@ public class Translator
             }
             
             // Step 2: Translate line by line
-            var lines = ExpandInlineBlocks(processed.Split('\n'));
 
             // Pre-scan class names and parameterless constructors so derived
             // classes can rely on an implicit base() call.
@@ -157,6 +172,13 @@ public class Translator
                 .Select(m => m.Groups[1].Value)
                 .Where(name => _knownClasses.Contains(name))
                 .ToHashSet();
+
+            var lines = ExpandInlineBlocks(processed.Split('\n'));
+            ScanClassHierarchy(lines);
+            foreach (Match match in Regex.Matches(processed, @"\b(\w+)\.(?:push|pop|insert|removeAt)\s*\("))
+            {
+                _dynamicArrayVars.Add(match.Groups[1].Value);
+            }
             
             // Emit header
             EmitHeader();
@@ -169,8 +191,9 @@ public class Translator
             // Track if we need to emit Main method
             bool hasMainMethod = false;
             
-            foreach (var line in lines)
+            for (var lineIndex = 0; lineIndex < lines.Count; lineIndex++)
             {
+                var line = lines[lineIndex];
                 var trimmed = line.Trim();
                 
                 // Skip empty lines
@@ -183,6 +206,12 @@ public class Translator
                 if (trimmed.StartsWith("use "))
                 {
                     TranslateUseStatement(trimmed);
+                    continue;
+                }
+
+                // `super(...)` in a constructor is emitted as `: base(...)`.
+                if (Regex.IsMatch(trimmed, @"^super\s*\(.*\)\s*;\s*$"))
+                {
                     continue;
                 }
                 
@@ -203,7 +232,10 @@ public class Translator
                 // Translate method declaration
                 if (IsMethodDeclaration(trimmed))
                 {
-                    var isMain = TranslateMethodDeclaration(trimmed);
+                    var baseArgs = IsConstructorDeclaration(trimmed)
+                        ? FindSuperArguments(lines, lineIndex + 1)
+                        : null;
+                    var isMain = TranslateMethodDeclaration(trimmed, baseArgs);
                     if (isMain) hasMainMethod = true;
                     continue;
                 }
@@ -254,6 +286,27 @@ public class Translator
             // Emit Program class end
             _output.AppendLine();
             _output.AppendLine("}");
+
+            if (_needsListHelpers)
+            {
+                _output.AppendLine();
+                _output.AppendLine("internal static class HustListOps");
+                _output.AppendLine("{");
+                _output.AppendLine("    public static T Pop<T>(List<T> list)");
+                _output.AppendLine("    {");
+                _output.AppendLine("        var value = list[list.Count - 1];");
+                _output.AppendLine("        list.RemoveAt(list.Count - 1);");
+                _output.AppendLine("        return value;");
+                _output.AppendLine("    }");
+                _output.AppendLine();
+                _output.AppendLine("    public static T RemoveAtAndGet<T>(List<T> list, int index)");
+                _output.AppendLine("    {");
+                _output.AppendLine("        var value = list[index];");
+                _output.AppendLine("        list.RemoveAt(index);");
+                _output.AppendLine("        return value;");
+                _output.AppendLine("    }");
+                _output.AppendLine("}");
+            }
             
             // Restore protected strings and comments
             var finalOutput = _preprocessor.Restore(_output.ToString());
@@ -369,6 +422,277 @@ public class Translator
         _output.AppendLine("using System.Collections.Generic;");
         _output.AppendLine("using System.Linq;");
         _output.AppendLine();
+    }
+
+    /// <summary>
+    /// Pre-scans inheritance and class-level method signatures. C# requires
+    /// `virtual` on the base method and `override` on the derived one, and the
+    /// line translator needs both facts before emitting any class.
+    /// </summary>
+    private void ScanClassHierarchy(List<string> lines)
+    {
+        foreach (var raw in lines)
+        {
+            var match = Regex.Match(raw.Trim(), @"^class\s+(\w+)\s+extends\s+(\w+)");
+            if (match.Success)
+            {
+                _baseClasses[match.Groups[1].Value] = match.Groups[2].Value;
+                _classesWithSubclasses.Add(match.Groups[2].Value);
+            }
+        }
+
+        var depth = 0;
+        string? currentClass = null;
+        var classDepth = 0;
+        foreach (var raw in lines)
+        {
+            var trimmed = raw.Trim();
+            var classMatch = Regex.Match(trimmed, @"^class\s+(\w+)");
+            var before = depth;
+
+            if (classMatch.Success)
+            {
+                currentClass = classMatch.Groups[1].Value;
+                classDepth = depth + 1;
+                if (!_classMethodKeys.ContainsKey(currentClass))
+                {
+                    _classMethodKeys[currentClass] = new HashSet<string>();
+                }
+            }
+            else if (currentClass != null && before == classDepth && trimmed != "}")
+            {
+                var key = ExtractMethodKey(currentClass, trimmed);
+                if (key != null)
+                {
+                    _classMethodKeys[currentClass].Add(key);
+                }
+            }
+
+            depth += trimmed.Count(c => c == '{') - trimmed.Count(c => c == '}');
+            if (currentClass != null && depth < classDepth)
+            {
+                currentClass = null;
+            }
+        }
+    }
+
+    private string? ExtractMethodKey(string className, string trimmed)
+    {
+        var candidate = Regex.Replace(trimmed,
+            @"^(?:(?:public|private|protected|static|virtual|override)\s+)*", "");
+
+        if (Regex.IsMatch(candidate, $@"^{Regex.Escape(className)}\s*\("))
+        {
+            return null;
+        }
+        if (Regex.IsMatch(candidate, @"^(if|for|while|switch|catch|return|new|do|else)\b"))
+        {
+            return null;
+        }
+
+        var typed = Regex.Match(candidate, $@"^({TypePattern})\s+(\w+)\s*\((.*?)\)");
+        if (typed.Success)
+        {
+            return MethodKey(typed.Groups[2].Value, typed.Groups[3].Value);
+        }
+
+        var shape = Regex.Match(candidate, @"^(\w+)\s*\((.*?)\)\s*\{?");
+        if (shape.Success)
+        {
+            return MethodKey(shape.Groups[1].Value, shape.Groups[2].Value);
+        }
+        return null;
+    }
+
+    private string MethodKey(string name, string parameters)
+    {
+        var types = SplitTopLevel(parameters)
+            .Where(p => !string.IsNullOrWhiteSpace(p))
+            .Select(p =>
+            {
+                var trimmed = p.Trim();
+                var match = Regex.Match(trimmed, $@"^({TypePattern})\s+\w+$");
+                if (match.Success)
+                {
+                    return MapType(match.Groups[1].Value);
+                }
+                // Untyped shape-interface parameter.
+                return Regex.IsMatch(trimmed, @"^\w+$") ? "object" : trimmed;
+            });
+        return name + "(" + string.Join(",", types) + ")";
+    }
+
+    private bool HasAncestorMethod(string className, string key)
+    {
+        var seen = new HashSet<string>();
+        var current = className;
+        while (_baseClasses.TryGetValue(current, out var baseName) && seen.Add(baseName))
+        {
+            if (_classMethodKeys.TryGetValue(baseName, out var keys) && keys.Contains(key))
+            {
+                return true;
+            }
+            current = baseName;
+        }
+        return false;
+    }
+
+    private bool IsConstructorDeclaration(string trimmed)
+    {
+        if (!_inClass || string.IsNullOrEmpty(_currentClass))
+        {
+            return false;
+        }
+        var probe = trimmed.StartsWith("public ") ? trimmed.Substring(7).Trim() : trimmed;
+        return Regex.IsMatch(probe, $@"^{Regex.Escape(_currentClass)}\s*\(");
+    }
+
+    private static string? FindSuperArguments(List<string> lines, int start)
+    {
+        for (var i = start; i < lines.Count; i++)
+        {
+            var trimmed = lines[i].Trim();
+            if (trimmed.Length == 0)
+            {
+                continue;
+            }
+            var match = Regex.Match(trimmed, @"^super\s*\((.*)\)\s*;\s*$");
+            return match.Success ? match.Groups[1].Value : null;
+        }
+        return null;
+    }
+
+    private void PushLocalScope()
+    {
+        _localScopes.Add(new Dictionary<string, string>());
+    }
+
+    private void PopLocalScope()
+    {
+        if (_localScopes.Count > 0)
+        {
+            _localScopes.RemoveAt(_localScopes.Count - 1);
+        }
+    }
+
+    private void DeclareParameters(string parameters)
+    {
+        foreach (var part in SplitTopLevel(parameters))
+        {
+            var trimmed = part.Trim();
+            if (trimmed.Length == 0)
+            {
+                continue;
+            }
+            var match = Regex.Match(trimmed, @"(\w+)$");
+            if (match.Success && _localScopes.Count > 0)
+            {
+                _localScopes[^1][match.Groups[1].Value] = match.Groups[1].Value;
+            }
+        }
+    }
+
+    private string DeclareLocal(string name)
+    {
+        if (!_inMethod || _localScopes.Count == 0)
+        {
+            return name;
+        }
+        if (TryResolveLocal(name, out _))
+        {
+            var renamed = name + "__" + (++_shadowCounter);
+            _localScopes[^1][name] = renamed;
+            return renamed;
+        }
+        _localScopes[^1][name] = name;
+        return name;
+    }
+
+    private bool TryResolveLocal(string name, out string emitted)
+    {
+        for (var i = _localScopes.Count - 1; i >= 0; i--)
+        {
+            if (_localScopes[i].TryGetValue(name, out emitted!))
+            {
+                return true;
+            }
+        }
+        emitted = name;
+        return false;
+    }
+
+    private string ApplyShadowRenames(string expr)
+    {
+        if (!_inMethod || _localScopes.Count == 0)
+        {
+            return expr;
+        }
+
+        var visible = new Dictionary<string, string>();
+        for (var i = _localScopes.Count - 1; i >= 0; i--)
+        {
+            foreach (var pair in _localScopes[i])
+            {
+                if (!visible.ContainsKey(pair.Key))
+                {
+                    visible[pair.Key] = pair.Value;
+                }
+            }
+        }
+
+        foreach (var pair in visible.OrderByDescending(p => p.Key.Length))
+        {
+            if (pair.Key == pair.Value)
+            {
+                continue;
+            }
+            expr = Regex.Replace(expr, $@"(?<![\w.]){Regex.Escape(pair.Key)}\b", pair.Value);
+        }
+        return expr;
+    }
+
+    private void UpdateLocalScopesForBraces(string text)
+    {
+        if (!_inMethod)
+        {
+            return;
+        }
+        foreach (var ch in text)
+        {
+            if (ch == '{')
+            {
+                PushLocalScope();
+            }
+            else if (ch == '}')
+            {
+                PopLocalScope();
+            }
+        }
+    }
+
+    private string TranslateDynamicArrayOps(string expr)
+    {
+        foreach (var name in _dynamicArrayVars)
+        {
+            var escaped = Regex.Escape(name);
+            expr = Regex.Replace(expr, $@"\b{escaped}\.push\(", name + ".Add(");
+            expr = Regex.Replace(expr, $@"\b{escaped}\.insert\(", name + ".Insert(");
+            expr = Regex.Replace(expr, $@"\b{escaped}\.clear\(\)", name + ".Clear()");
+            expr = Regex.Replace(expr, $@"\b{escaped}\.pop\(\)",
+                match =>
+                {
+                    _needsListHelpers = true;
+                    return $"HustListOps.Pop({name})";
+                });
+            expr = Regex.Replace(expr, $@"\b{escaped}\.removeAt\(([^)]*)\)",
+                match =>
+                {
+                    _needsListHelpers = true;
+                    return $"HustListOps.RemoveAtAndGet({name}, {match.Groups[1].Value})";
+                });
+            expr = Regex.Replace(expr, $@"\b{escaped}\.(?:len|length)\(\)", name + ".Count");
+        }
+        return expr;
     }
 
     private void TranslateUseStatement(string line)
@@ -511,7 +835,7 @@ public class Translator
         return false;
     }
 
-    private bool TranslateMethodDeclaration(string trimmed)
+    private bool TranslateMethodDeclaration(string trimmed, string? baseArgs = null)
     {
         // Constructors: Person(...) or public Person(...)
         if (_inClass && !string.IsNullOrEmpty(_currentClass))
@@ -521,11 +845,18 @@ public class Translator
             if (ctorMatch.Success)
             {
                 _definedFunctions.Add(_currentClass);
-                _output.AppendLine($"{INDENT_2}public {_currentClass}({TranslateParameters(ctorMatch.Groups[1].Value)})");
+                var header = $"{INDENT_2}public {_currentClass}({TranslateParameters(ctorMatch.Groups[1].Value)})";
+                if (!string.IsNullOrWhiteSpace(baseArgs))
+                {
+                    header += $" : base({TranslateExpression(baseArgs)})";
+                }
+                _output.AppendLine(header);
                 _output.AppendLine($"{INDENT_2}{{");
                 _inMethod = true;
                 _braceDepth++;
                 _methodDepth = _braceDepth;
+                PushLocalScope();
+                DeclareParameters(ctorMatch.Groups[1].Value);
                 return false;
             }
         }
@@ -575,12 +906,18 @@ public class Translator
                 if (shapeImpl.Success && shapeImpl.Groups[1].Value != _currentClass)
                 {
                     var shapeMethodName = shapeImpl.Groups[1].Value;
+                    var shapeParameters = shapeImpl.Groups[2].Value;
                     _definedFunctions.Add(shapeMethodName);
-                    _output.AppendLine($"{INDENT_2}public void {shapeMethodName}({TranslateParameters(shapeImpl.Groups[2].Value)})");
+                    var key = MethodKey(shapeMethodName, shapeParameters);
+                    var modifier = HasAncestorMethod(_currentClass, key) ? "override " :
+                        _classesWithSubclasses.Contains(_currentClass) ? "virtual " : "";
+                    _output.AppendLine($"{INDENT_2}public {modifier}void {shapeMethodName}({TranslateParameters(shapeParameters)})");
                     _output.AppendLine($"{INDENT_2}{{");
                     _inMethod = true;
                     _braceDepth++;
                     _methodDepth = _braceDepth;
+                    PushLocalScope();
+                    DeclareParameters(shapeParameters);
                     return false;
                 }
             }
@@ -619,7 +956,10 @@ public class Translator
         }
         else if (_inClass)
         {
-            _output.AppendLine($"{INDENT_2}public {returnType} {methodName}({TranslateParameters(parameters)})");
+            var key = MethodKey(methodName, parameters);
+            var modifier = HasAncestorMethod(_currentClass, key) ? "override " :
+                _classesWithSubclasses.Contains(_currentClass) ? "virtual " : "";
+            _output.AppendLine($"{INDENT_2}public {modifier}{returnType} {methodName}({TranslateParameters(parameters)})");
             _output.AppendLine($"{INDENT_2}{{");
             _inMethod = true;
         }
@@ -632,6 +972,8 @@ public class Translator
 
         _braceDepth++;
         _methodDepth = _braceDepth;
+        PushLocalScope();
+        DeclareParameters(parameters);
         return isMain;
     }
 
@@ -689,31 +1031,63 @@ public class Translator
             _semanticErrors.Add($"Unknown type: {baseType}");
         }
 
-        // Semantic check: type mismatch
-        CheckTypeMismatch(type, rest);
-
-        // Map types and methods inside the initializer: new i32[3] -> new int[3].
+        // Translate the initializer first: an inner declaration must not yet
+        // hide the outer variable it may refer to.
         rest = TranslateExpression(rest);
+        var emittedName = _inMethod ? DeclareLocal(name) : name;
+        var indent = _inClass && !_inMethod ? INDENT_2 :
+            _inMethod ? (_inClass ? INDENT_3 : INDENT_2) : INDENT_1;
+
+        // A dynamic array that uses push/pop/insert/removeAt is upgraded to
+        // List<T>; fixed-size arrays stay native C# arrays.
+        if (_dynamicArrayVars.Contains(name) && Regex.IsMatch(hustType, @"^\w+\[\]$"))
+        {
+            var elementType = MapType(hustType.Substring(0, hustType.Length - 2));
+            var listType = $"List<{elementType}>";
+            var listRest = TranslateListInitializer(elementType, rest);
+            _output.AppendLine($"{indent}{listType} {emittedName}{listRest}");
+            return;
+        }
+
+        CheckTypeMismatch(type, rest);
         rest = TranslateArrayInitializer(hustType, rest);
 
         var prefix = isConst ? "const " : "";
-
-        string indent;
         if (_inClass && !_inMethod)
         {
-            indent = INDENT_2;
-            _output.AppendLine($"{indent}public {prefix}{type} {name}{rest}");
-        }
-        else if (_inMethod)
-        {
-            indent = _inClass ? INDENT_3 : INDENT_2;
-            _output.AppendLine($"{indent}{prefix}{type} {name}{rest}");
+            _output.AppendLine($"{indent}public {prefix}{type} {emittedName}{rest}");
         }
         else
         {
-            indent = INDENT_1;
-            _output.AppendLine($"{indent}{prefix}{type} {name}{rest}");
+            _output.AppendLine($"{indent}{prefix}{type} {emittedName}{rest}");
         }
+    }
+
+    /// <summary>
+    /// Converts a Hust array initializer into a List&lt;T&gt; initializer.
+    /// </summary>
+    private string TranslateListInitializer(string elementType, string rest)
+    {
+        var literal = Regex.Match(rest, @"^\s*=\s*(\{.*\})\s*;\s*$", RegexOptions.Singleline);
+        if (literal.Success)
+        {
+            var body = literal.Groups[1].Value.Trim();
+            body = body.Substring(1, body.Length - 2).Trim();
+            return $" = new List<{elementType}> {{ {body} }};";
+        }
+
+        var created = Regex.Match(rest, @"^\s*=\s*(new\s+.+?)\s*;\s*$", RegexOptions.Singleline);
+        if (created.Success)
+        {
+            return $" = new List<{elementType}>({created.Groups[1].Value});";
+        }
+
+        if (Regex.IsMatch(rest, @"^\s*;\s*$"))
+        {
+            return $" = new List<{elementType}>();";
+        }
+
+        return rest;
     }
 
     private void CheckTypeMismatch(string declaredType, string rest)
@@ -749,6 +1123,7 @@ public class Translator
         var indent = _inClass ? INDENT_3 : INDENT_2;
         _output.AppendLine($"{indent}{TranslateExpression(trimmed)}");
         AdjustDepth(trimmed);
+        UpdateLocalScopesForBraces(trimmed);
     }
 
     private void TranslateReturnStatement(string line, string trimmed)
@@ -767,6 +1142,7 @@ public class Translator
             _output.AppendLine($"{indent}}}");
             _inMethod = false;
             _methodDepth = -1;
+            PopLocalScope();
         }
         else if (_inInterface && _braceDepth < _interfaceDepth)
         {
@@ -783,6 +1159,10 @@ public class Translator
         }
         else
         {
+            if (_inMethod)
+            {
+                PopLocalScope();
+            }
             // Inner block (if/for/while/switch) inside a method or class.
             var indent = _inMethod ? (_inClass ? INDENT_3 : INDENT_2) : INDENT_2;
             _output.AppendLine($"{indent}}}");
@@ -813,6 +1193,7 @@ public class Translator
         var stmtIndent = _inClass ? INDENT_3 : INDENT_2;
         _output.AppendLine($"{stmtIndent}{TranslateExpression(trimmed)}");
         AdjustDepth(trimmed);
+        UpdateLocalScopesForBraces(trimmed);
     }
 
     private void AdjustDepth(string text)
@@ -1008,6 +1389,9 @@ public class Translator
 
     private string TranslateExpression(string expr)
     {
+        expr = ApplyShadowRenames(expr);
+        expr = TranslateDynamicArrayOps(expr);
+
         if (Regex.IsMatch(expr, @"(?:^|[^.\d])/\s*0(?![.\d])") &&
             !_semanticErrors.Contains("Division by zero"))
         {

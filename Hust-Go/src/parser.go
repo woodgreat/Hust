@@ -157,9 +157,13 @@ func (p *Parser) parseClass() (*ClassDecl, error) {
 		}
 
 		public := false
-		for p.at("public") || p.at("private") || p.at("protected") || p.at("static") {
+		isConst := false
+		for p.at("public") || p.at("private") || p.at("protected") || p.at("static") || p.at("const") {
 			if p.at("public") {
 				public = true
+			}
+			if p.at("const") {
+				isConst = true
 			}
 			p.advance()
 		}
@@ -204,7 +208,7 @@ func (p *Parser) parseClass() (*ClassDecl, error) {
 			continue
 		}
 
-		field := &VarDecl{Name: name, Type: ret, Line: p.cur().Line}
+		field := &VarDecl{Name: name, Type: ret, Const: isConst, Line: p.cur().Line}
 		if p.accept("=") {
 			init, err := p.parseExpr()
 			if err != nil {
@@ -325,6 +329,47 @@ func (p *Parser) parseType() (*Type, error) {
 		t.Dims = append(t.Dims, n)
 	}
 	return t, nil
+}
+
+// parseNewType parses the type part of `new`. Unlike a declaration type, a
+// dimension may be an arbitrary expression: `new i32[n]`. All dimensions but
+// the last must be integer literals.
+func (p *Parser) parseNewType() (*Type, Expr, error) {
+	if p.cur().Kind != TIdent {
+		return nil, nil, p.errorf("expected type, got %q", p.cur().Text)
+	}
+	t := &Type{Name: p.advance().Text}
+	var size Expr
+	for p.at("[") {
+		line := p.advance().Line
+		if p.accept("]") {
+			return nil, nil, p.errorf("array size is required in new expression")
+		}
+		if p.cur().Kind == TInt && p.peek().is("]") {
+			n, err := strconv.Atoi(p.cur().Text)
+			if err != nil {
+				return nil, nil, p.errorf("bad array size %q", p.cur().Text)
+			}
+			p.advance()
+			p.advance() // ]
+			t.Dims = append(t.Dims, n)
+			continue
+		}
+		if size != nil || len(t.Dims) > 0 {
+			return nil, nil, p.errorf("only one dynamic array dimension is supported")
+		}
+		expr, err := p.parseExpr()
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := p.expect("]"); err != nil {
+			return nil, nil, err
+		}
+		_ = line
+		size = expr
+		t.Dims = append(t.Dims, -1)
+	}
+	return t, size, nil
 }
 
 func (p *Parser) parseParams() ([]*Param, error) {
@@ -1047,7 +1092,7 @@ func (p *Parser) parsePrimary() (Expr, error) {
 			return &ThisExpr{Line: tok.Line}, nil
 		case "new":
 			p.advance()
-			typ, err := p.parseType()
+			typ, size, err := p.parseNewType()
 			if err != nil {
 				return nil, err
 			}
@@ -1058,7 +1103,7 @@ func (p *Parser) parsePrimary() (Expr, error) {
 					return nil, err
 				}
 			}
-			return &NewExpr{Type: typ, Args: args, Line: tok.Line}, nil
+			return &NewExpr{Type: typ, Size: size, Args: args, Line: tok.Line}, nil
 		default:
 			p.advance()
 			return &Ident{Name: tok.Text, Line: tok.Line}, nil

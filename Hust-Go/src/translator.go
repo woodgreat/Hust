@@ -14,8 +14,9 @@ type TranslationResult struct {
 }
 
 type Symbol struct {
-	Type *Type
-	Zero bool
+	Type  *Type
+	Zero  bool
+	Const bool
 }
 
 type Scope struct {
@@ -84,18 +85,28 @@ type Translator struct {
 	needsCapitalize bool
 
 	currentReturn *Type
+
+	// paramAliases maps a base-constructor parameter to the argument
+	// expression supplied by `super(...)` while its body is inlined.
+	paramAliases map[string]string
+
+	// interfaceRets resolves blank/placeholder return types on declared
+	// interfaces from their implementations.
+	interfaceRets map[*FuncSignature]*Type
 }
 
 func NewTranslator() *Translator {
 	return &Translator{
-		classes:     map[string]*ClassInfo{},
-		funcs:       map[string]*FuncDecl{},
-		enums:       map[string]*EnumDecl{},
-		interfaces:  map[string]*InterfaceDecl{},
-		returnTypes: map[*FuncDecl]*Type{},
-		methodOwner: map[*FuncDecl]*ClassInfo{},
-		reports:     map[string]bool{},
-		scope:       newScope(nil),
+		classes:       map[string]*ClassInfo{},
+		funcs:         map[string]*FuncDecl{},
+		enums:         map[string]*EnumDecl{},
+		interfaces:    map[string]*InterfaceDecl{},
+		returnTypes:   map[*FuncDecl]*Type{},
+		methodOwner:   map[*FuncDecl]*ClassInfo{},
+		reports:       map[string]bool{},
+		scope:         newScope(nil),
+		paramAliases:  map[string]string{},
+		interfaceRets: map[*FuncSignature]*Type{},
 	}
 }
 
@@ -133,6 +144,7 @@ func (t *Translator) Translate(source, fileName string) TranslationResult {
 	t.currentFile = fileName
 	t.collect(program)
 	t.inferReturnTypes()
+	t.inferInterfaceRets()
 
 	body := t.emitProgram()
 	if len(t.errors) > 0 {
@@ -199,7 +211,7 @@ func (t *Translator) collect(program *Program) {
 
 	// Global declarations live in the root scope.
 	for _, g := range program.Globals {
-		t.scope.declare(g.Name, &Symbol{Type: g.Type, Zero: isZeroLiteral(g.Init)})
+		t.scope.declare(g.Name, &Symbol{Type: g.Type, Zero: isZeroLiteral(g.Init), Const: g.Const})
 	}
 }
 
@@ -314,6 +326,78 @@ func (t *Translator) inferReturn(fd *FuncDecl, owner *ClassInfo) *Type {
 }
 
 // ------------------------------------------------------------------ emission
+
+// inferInterfaceRets fills in declared-interface return types. Hust shape
+// interfaces let the declaration omit the return type (`public item get(i);`
+// or `public name();`); the concrete type comes from the implementations.
+func (t *Translator) inferInterfaceRets() {
+	for _, iface := range t.interfaces {
+		for _, sig := range iface.Methods {
+			if sig.Ret != nil && t.isKnownTypeName(sig.Ret.Name) {
+				t.interfaceRets[sig] = sig.Ret
+				continue
+			}
+
+			var candidate *Type
+			conflict := false
+			for _, info := range t.classes {
+				fd, ok := info.Methods[sig.Name]
+				if !ok || len(fd.Params) != len(sig.Params) {
+					continue
+				}
+				ret := fd.Ret
+				if ret == nil {
+					ret = t.returnTypes[fd]
+				}
+				if ret == nil || ret.Name == "void" {
+					continue
+				}
+				if candidate == nil {
+					candidate = ret
+				} else if !sameType(candidate, ret) {
+					conflict = true
+				}
+			}
+
+			if candidate != nil && !conflict {
+				t.interfaceRets[sig] = candidate
+				sig.Ret = candidate
+				continue
+			}
+			if sig.Ret != nil {
+				t.report(sig.Line, "Cannot infer return type for interface method "+sig.Name)
+			}
+		}
+	}
+}
+
+func (t *Translator) interfaceRet(sig *FuncSignature) *Type {
+	if ret, ok := t.interfaceRets[sig]; ok {
+		return ret
+	}
+	if sig.Ret != nil && t.isKnownTypeName(sig.Ret.Name) {
+		return sig.Ret
+	}
+	return nil
+}
+
+func (t *Translator) isKnownTypeName(name string) bool {
+	switch name {
+	case "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64",
+		"bool", "String", "char", "void", "object", "any":
+		return true
+	}
+	if _, ok := t.classes[name]; ok {
+		return true
+	}
+	if _, ok := t.enums[name]; ok {
+		return true
+	}
+	if _, ok := t.interfaces[name]; ok {
+		return true
+	}
+	return false
+}
 
 func (t *Translator) emitProgram() string {
 	t.body.Reset()
@@ -491,7 +575,7 @@ func (t *Translator) emitInterfaceDecl(iface *InterfaceDecl) {
 	t.line("type %s interface {", iface.Name)
 	t.indent++
 	for _, sig := range iface.Methods {
-		t.line("%s", t.signatureString(sig.Name, sig.Params, sig.Ret, true))
+		t.line("%s", t.signatureString(sig.Name, sig.Params, t.interfaceRet(sig), true))
 	}
 	t.indent--
 	t.line("}")
@@ -541,6 +625,9 @@ func (t *Translator) emitStruct(info *ClassInfo) {
 	for _, name := range info.FieldOrder {
 		field := info.Fields[name]
 		t.checkType(field.Type, field.Line)
+		if field.Const && field.Init == nil {
+			t.report(field.Line, "constant declaration requires an initializer")
+		}
 		t.line("%s %s", goName(field.Name), t.goType(field.Type))
 	}
 	t.indent--
@@ -598,6 +685,10 @@ func (t *Translator) emitConstructor(info *ClassInfo) {
 	returned := false
 	if fd != nil {
 		for _, stmt := range fd.Body.Stmts {
+			if call, ok := superCall(stmt); ok {
+				t.emitSuper(info, call)
+				continue
+			}
 			if _, ok := stmt.(*ReturnStmt); ok {
 				returned = true
 			}
@@ -614,6 +705,85 @@ func (t *Translator) emitConstructor(info *ClassInfo) {
 	t.indent--
 	t.line("}")
 	t.line("")
+}
+
+// superCall recognises `super(args);` as a constructor statement.
+func superCall(stmt Stmt) (*CallExpr, bool) {
+	es, ok := stmt.(*ExprStmt)
+	if !ok {
+		return nil, false
+	}
+	call, ok := es.X.(*CallExpr)
+	if !ok {
+		return nil, false
+	}
+	id, ok := call.Callee.(*Ident)
+	if !ok || id.Name != "super" {
+		return nil, false
+	}
+	return call, true
+}
+
+// emitSuper inlines the base constructor body. Go has no constructor
+// inheritance and fields are flattened, so the base body runs directly
+// against the subclass value with parameter names bound to the arguments.
+func (t *Translator) emitSuper(owner *ClassInfo, call *CallExpr) {
+	if owner.Decl.Extends == "" {
+		t.report(call.Line, "super() requires a base class")
+		return
+	}
+	base, ok := t.classes[owner.Decl.Extends]
+	if !ok {
+		t.report(call.Line, "Unknown base class: "+owner.Decl.Extends)
+		return
+	}
+	fd := base.Ctor
+	if fd == nil {
+		if len(call.Args) > 0 {
+			t.report(call.Line, fmt.Sprintf("Base class %s has no constructor accepting arguments", base.Decl.Name))
+		}
+		return
+	}
+	if len(call.Args) != len(fd.Params) {
+		t.report(call.Line, fmt.Sprintf("Wrong number of arguments for super: expected %d, got %d",
+			len(fd.Params), len(call.Args)))
+		return
+	}
+
+	aliases := make(map[string]string, len(fd.Params))
+	for i, arg := range call.Args {
+		var expected *Type
+		if i < len(fd.Params) {
+			expected = fd.Params[i].Type
+		}
+		rendered := t.expr(arg, expected)
+		rendered = t.coerce(rendered, t.typeOf(arg), expected)
+		if i < len(fd.Params) {
+			aliases[fd.Params[i].Name] = rendered
+		}
+	}
+
+	prevAliases := t.paramAliases
+	prevScope := t.scope
+	prevClass := t.currentClass
+	t.paramAliases = aliases
+	t.scope = newScope(t.scope)
+	for _, p := range fd.Params {
+		t.scope.declare(p.Name, &Symbol{Type: paramType(p)})
+	}
+	t.currentClass = base
+
+	for _, stmt := range fd.Body.Stmts {
+		if nested, ok := superCall(stmt); ok {
+			t.emitSuper(base, nested)
+			continue
+		}
+		t.emitStmt(stmt)
+	}
+
+	t.currentClass = prevClass
+	t.scope = prevScope
+	t.paramAliases = prevAliases
 }
 
 func (t *Translator) emitMethod(info *ClassInfo, fd *FuncDecl) {
@@ -783,7 +953,7 @@ func (t *Translator) emitVarDecl(v *VarDecl) {
 
 func (t *Translator) emitOneVar(v *VarDecl) {
 	t.checkType(v.Type, v.Line)
-	t.scope.declare(v.Name, &Symbol{Type: v.Type, Zero: isZeroLiteral(v.Init)})
+	t.scope.declare(v.Name, &Symbol{Type: v.Type, Zero: isZeroLiteral(v.Init), Const: v.Const})
 
 	if v.Init != nil && !v.Const && t.emitIncrementDeclaration(v) {
 		return
@@ -816,6 +986,10 @@ func (t *Translator) emitOneVar(v *VarDecl) {
 func (t *Translator) emitExprStmt(expr Expr) {
 	// Array mutation is a statement-level operation in Hust.
 	if call, ok := expr.(*CallExpr); ok {
+		if id, ok := call.Callee.(*Ident); ok && id.Name == "super" {
+			t.report(call.Line, "super() can only be used in a constructor")
+			return
+		}
 		if member, ok := call.Callee.(*MemberExpr); ok {
 			if id, isPkg := member.X.(*Ident); isPkg && id.Name == "fmt" {
 				// Package call, not a receiver.
@@ -874,6 +1048,7 @@ func (t *Translator) emitExprStmt(expr Expr) {
 		return
 	}
 	if post, ok := expr.(*PostfixExpr); ok {
+		t.checkConstAssign(post.X, post.Line)
 		t.line("%s%s", t.expr(post.X, nil), post.Op)
 		return
 	}
@@ -905,6 +1080,7 @@ func (t *Translator) emitIncrementDeclaration(v *VarDecl) bool {
 }
 
 func (t *Translator) emitAssign(assign *AssignExpr) {
+	t.checkConstAssign(assign.Target, assign.Line)
 	targetType := t.typeOf(assign.Target)
 
 	// `x = y++;` / `x = ++y;`
@@ -998,7 +1174,7 @@ func (t *Translator) emitFor(stmt *ForStmt) {
 
 func (t *Translator) emitForInit(stmt Stmt) string {
 	if vd, ok := stmt.(*VarDecl); ok {
-		t.scope.declare(vd.Name, &Symbol{Type: vd.Type, Zero: isZeroLiteral(vd.Init)})
+		t.scope.declare(vd.Name, &Symbol{Type: vd.Type, Zero: isZeroLiteral(vd.Init), Const: vd.Const})
 		if vd.Init == nil {
 			return "var " + goName(vd.Name) + " " + t.goType(vd.Type)
 		}
@@ -1074,6 +1250,9 @@ func (t *Translator) expr(e Expr, expected *Type) string {
 		}
 
 	case *Ident:
+		if alias, ok := t.paramAliases[v.Name]; ok {
+			return alias
+		}
 		return goName(v.Name)
 
 	case *ThisExpr:
@@ -1087,6 +1266,7 @@ func (t *Translator) expr(e Expr, expected *Type) string {
 		if op == "++" || op == "--" {
 			// Go has no prefix increment expression; statements only need the
 			// postfix form.
+			t.checkConstAssign(v.X, v.Line)
 			return t.expr(v.X, nil) + op
 		}
 		if op == "~" {
@@ -1098,9 +1278,11 @@ func (t *Translator) expr(e Expr, expected *Type) string {
 		return t.emitCast(v)
 
 	case *PostfixExpr:
+		t.checkConstAssign(v.X, v.Line)
 		return t.expr(v.X, nil) + v.Op
 
 	case *AssignExpr:
+		t.checkConstAssign(v.Target, v.Line)
 		return fmt.Sprintf("%s %s %s", t.expr(v.Target, nil), v.Op, t.expr(v.Value, t.typeOf(v.Target)))
 
 	case *CallExpr:
@@ -1127,7 +1309,7 @@ func (t *Translator) expr(e Expr, expected *Type) string {
 		return t.expr(v.X, nil) + "." + goName(v.Name)
 
 	case *NewExpr:
-		return t.emitNew(v)
+		return t.emitNew(v, expected)
 
 	case *ArrayLit:
 		return t.emitArrayLit(v, expected)
@@ -1514,10 +1696,9 @@ func (t *Translator) emitStringMethod(recv, name string, call *CallExpr) string 
 	return recv
 }
 
-func (t *Translator) emitNew(v *NewExpr) string {
+func (t *Translator) emitNew(v *NewExpr, expected *Type) string {
 	if v.Type.isArray() {
-		t.report(v.Line, "new array expressions are not supported; use an array literal")
-		return "nil"
+		return t.emitNewArray(v, expected)
 	}
 	info, ok := t.classes[v.Type.Name]
 	if !ok {
@@ -1549,6 +1730,40 @@ func (t *Translator) emitNew(v *NewExpr) string {
 	}
 	t.report(v.Line, "No constructor accepts arguments for "+v.Type.Name)
 	return "nil"
+}
+
+func (t *Translator) emitNewArray(v *NewExpr, expected *Type) string {
+	typ := v.Type
+	if expected != nil && expected.isArray() {
+		typ = expected
+	}
+
+	fixed := true
+	for _, dim := range typ.Dims {
+		if dim < 0 {
+			fixed = false
+			break
+		}
+	}
+	if fixed {
+		if v.Size != nil {
+			t.report(v.Line, "array size must be a constant for a fixed-size array")
+		}
+		return t.goType(typ) + "{}"
+	}
+
+	var size string
+	if v.Size != nil {
+		raw := t.expr(v.Size, &Type{Name: "i32"})
+		raw = t.coerce(raw, t.typeOf(v.Size), &Type{Name: "i32"})
+		size = "int(" + raw + ")"
+	} else if len(v.Type.Dims) > 0 && v.Type.Dims[0] >= 0 {
+		size = fmt.Sprintf("%d", v.Type.Dims[0])
+	} else {
+		t.report(v.Line, "array size is required for a dynamic array")
+		return "nil"
+	}
+	return fmt.Sprintf("make(%s, %s)", t.goType(typ), size)
 }
 
 func (t *Translator) emitCast(v *CastExpr) string {
@@ -1862,8 +2077,8 @@ func (t *Translator) typeOfCall(call *CallExpr) *Type {
 		if iface, ok := t.interfaces[recvType.Name]; ok {
 			for _, sig := range iface.Methods {
 				if sig.Name == member.Name {
-					if sig.Ret != nil {
-						return sig.Ret
+					if ret := t.interfaceRet(sig); ret != nil {
+						return ret
 					}
 					return &Type{Name: "void"}
 				}
@@ -1944,6 +2159,33 @@ func (t *Translator) enumMember(m *MemberExpr) (*EnumDecl, bool) {
 		}
 	}
 	return nil, false
+}
+
+func (t *Translator) checkConstAssign(target Expr, line int) {
+	switch v := target.(type) {
+	case *Ident:
+		if sym := t.scope.lookup(v.Name); sym != nil {
+			if sym.Const {
+				t.report(line, "cannot assign to constant `"+v.Name+"`")
+			}
+			return
+		}
+		if t.currentClass != nil {
+			if field, ok := t.currentClass.Fields[v.Name]; ok && field.Const {
+				t.report(line, "cannot assign to constant `"+v.Name+"`")
+			}
+		}
+	case *MemberExpr:
+		xt := t.typeOf(v.X)
+		if xt == nil {
+			return
+		}
+		if info, ok := t.classes[xt.Name]; ok {
+			if field, ok := info.Fields[v.Name]; ok && field.Const {
+				t.report(line, "cannot assign to constant `"+v.Name+"`")
+			}
+		}
+	}
 }
 
 func (t *Translator) checkAssign(target *Type, value Expr, line int) {

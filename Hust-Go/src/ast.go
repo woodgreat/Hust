@@ -293,6 +293,9 @@ func (*MemberExpr) exprNode() {}
 
 type NewExpr struct {
 	Type *Type
+	// Size is set for `new T[expr]` where expr is not an integer literal.
+	// Type.Dims then carries -1 for that dimension.
+	Size Expr
 	Args []Expr
 	Line int
 }

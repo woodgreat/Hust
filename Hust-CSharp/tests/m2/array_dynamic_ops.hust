@@ -1,0 +1,23 @@
+use CSHARP.Console.*;
+
+void main() {
+    i32[] xs = {1, 2, 3};
+
+    xs.push(4);
+    xs.push(5);
+    Console.WriteLine(xs.len());
+
+    i32 popped = xs.pop();
+    Console.WriteLine(popped);
+    Console.WriteLine(xs.len());
+
+    xs.insert(1, 99);
+    Console.WriteLine(xs[1]);
+
+    i32 removed = xs.removeAt(1);
+    Console.WriteLine(removed);
+
+    for (i32 i = 0; i < xs.len(); i++) {
+        Console.WriteLine(xs[i]);
+    }
+}

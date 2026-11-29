@@ -1,0 +1,13 @@
+class A {
+}
+
+class B extends A {
+    public void run() {
+        super();
+    }
+}
+
+void main() {
+    B b = new B();
+    b.run();
+}

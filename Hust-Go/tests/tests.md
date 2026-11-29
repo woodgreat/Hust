@@ -45,13 +45,14 @@ cd tests
 | 字符串转义 | `m1/string_escape.hust` |
 | 注释、空 main | `m1/comments.hust`, `m1/empty_main.hust` |
 
-### M2 数组与字符串（40）
+### M2 数组与字符串（42）
 
 | 覆盖点 | 代表用例 |
 |--------|----------|
 | 一维字面量、索引、写回、遍历 | `m2/array_basic.hust`, `m2/array_operations.hust` |
 | 空数组与动态增长 | `m2/array_empty.hust` |
 | 动态数组 push / pop / insert / removeAt / clear | `m2/array_dynamic.hust`, `m2/array_manipulation.hust` |
+| `new T[N]` 固定数组 / `new T[n]` 动态数组 | `m2/new_array_fixed.hust`, `m2/new_array_dynamic.hust` |
 | 切片、拼接 | `m2/array_advanced.hust`, `m2/array_chunk.hust` |
 | 数组参数与返回 | `m2/array_param.hust`, `m2/array_return.hust` |
 | 浮点数组 | `m2/array_f64.hust` |
@@ -63,7 +64,7 @@ cd tests
 | len/charAt/substring/大小写/trim/contains/startsWith/endsWith/indexOf/replace/split | `m2/string_methods.hust`, `m2/string_operations.hust` |
 | 字符串数组、字符串构建 | `m2/string_array.hust`, `m2/string_builder.hust` |
 
-### M3 类、继承与接口（34）
+### M3 类、继承与接口（37）
 
 | 覆盖点 | 代表用例 |
 |--------|----------|
@@ -71,10 +72,13 @@ cd tests
 | 对象数组、对象字段 | `m3/class_library.hust`, `m3/class_geometry.hust` |
 | 类作为返回类型、对象数组参数 | `m3/class_return.hust` |
 | extends / 方法覆盖 | `m3/class_inheritance.hust`, `m3/class_animals.hust`, `m3/class_vehicles.hust` |
+| 构造器 `super(...)`（含多级继承） | `m3/super_constructor.hust` |
+| 类内 `const` 字段 | `m3/class_const_field.hust` |
 | 多级继承 + 基类接口数组（虚调用） | `m3/class_shapes.hust` |
 | implements / 接口变量多态 | `m3/interface_basic.hust`, `m3/interface_polymorphism.hust` |
 | 接口参数与接口返回 | `m3/interface_param.hust` |
 | 形状接口（无类型参数） | `m3/shape_interface.hust`, `m3/class_stack_queue.hust` |
+| 接口 blank 返回类型推导 | `m3/interface_blank_return.hust` |
 | null 引用 | `m3/class_bst.hust`, `m3/class_linkedlist.hust`, `m3/class_employee.hust` |
 | 数据结构综合 | `m3/class_hashmap.hust`, `m3/class_matrix.hust`, `m3/class_stack.hust`, `m3/class_queue.hust` |
 
@@ -90,7 +94,7 @@ cd tests
 | 枚举 + 类 | `m4/enum_class.hust`, `m4/enum_robot.hust` |
 | `settings.config` + `--project` | `m4/project_mode/` |
 
-### negative（27）
+### negative（30）
 
 | 场景 | 代表用例 | 期望 |
 |------|----------|------|
@@ -104,7 +108,9 @@ cd tests
 | 参数个数错误（函数/方法/构造） | `negative/wrong_arity.hust`, `negative/method_arity.hust`, `negative/constructor_arity.hust` | 编译前报错 |
 | 除零 | `negative/division_by_zero*.hust` | 编译前报错 |
 | 常量缺少初值 | `negative/const_without_initializer.hust` | 编译前报错 |
-| 不支持的 `new T[n]` | `negative/new_array_unsupported.hust` | 教学式错误 |
+| 类内常量赋值 | `negative/const_field_assign.hust` | `cannot assign to constant` |
+| `new T[]` 缺少长度 | `negative/new_array_missing_size.hust` | 教学式错误 |
+| `super(...)` 用在构造器外 / 参数个数错误 | `negative/super_outside_ctor.hust`, `negative/super_arity.hust` | 编译前报错 |
 | `push()` 作为表达式 | `negative/push_as_expression.hust` | 编译前报错 |
 | 无法推断空数组字面量 | `negative/array_literal_infer.hust` | 编译前报错 |
 | 非法类型转换 | `negative/invalid_cast.hust`, `negative/invalid_cast_bool.hust` | 编译前报错 |
@@ -113,20 +119,20 @@ cd tests
 ## 3. 当前基线
 
 ```
-Total:    150
-Passed:   150
+Total:    155
+Passed:   155
 Failed:   0
-Negative: 27/27
+Negative: 30/30
 ```
 
 核心契约：`PASS: Hust-Go core contract`。
 
 ## 4. 已知边界
 
-- `super(...)` 未实现：继承采用字段扁平化 + 方法复制，子类构造函数直接给继承字段赋值。
-- 类内 `const` 字段未实现（局部 const 已支持）。
-- `new T[n]` 未实现，动态数组使用 `{}` + `push`。
-- 声明的接口若作为变量类型使用，方法签名必须写明确的返回类型（形状接口的“无类型”仅适合具体类型调用）。
+- `super(...)` 在构造器中内联基类构造体；参数个数与基类构造器一致。
+- 类内 `const` 字段按实例字段生成并在构造器中初始化；对常量字段赋值会在转译期报错。
+- `new T[N]` 生成固定数组，`new T[expr]` 生成 `make([]T, n)`。
+- 声明的接口方法返回类型可省略（`public name();`）或写占位符（`public item get(i);`），由实现类推断。
 - 未实现多文件用户模块；`--project` 支持单入口 `settings.config`。
 - 数组越界是运行期 panic，未做编译期边界检查。
 - `HUST.*` 跨核标准库未实现。

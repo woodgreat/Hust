@@ -1,0 +1,11 @@
+use GO.fmt.*;
+
+void main() {
+    i32 n = 4;
+    i32[] xs = new i32[n];
+    for (i32 i = 0; i < n; i++) {
+        xs[i] = i * i;
+    }
+    fmt.Println(xs.len());
+    fmt.Println(xs[3]);
+}

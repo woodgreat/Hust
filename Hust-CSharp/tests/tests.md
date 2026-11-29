@@ -26,7 +26,7 @@ cd tests
 
 ## 2. 测试矩阵
 
-### M1 基础、控制流与函数（35）
+### M1 基础、控制流与函数（36）
 
 | 覆盖点 | 代表用例 |
 |--------|----------|
@@ -46,15 +46,17 @@ cd tests
 | 前向调用 / 嵌套调用 | `m1/functions.hust`, `m1/nested_calls.hust` |
 | 提前返回 | `m1/early_return.hust` |
 | 块作用域 | `m1/scope.hust`, `m1/scope_inner.hust`, `m1/nested_blocks.hust` |
+| 局部变量遮蔽（alpha-renaming） | `m1/shadowing.hust` |
 | 注释保护 / 字符串转义 | `m1/comments.hust`, `m1/string_escape.hust` |
 | 空 main / Hello World | `m1/empty_main.hust`, `m1/hello.hust` |
 
-### M2 数组与字符串（28）
+### M2 数组与字符串（29）
 
 | 覆盖点 | 代表用例 |
 |--------|----------|
 | 数组字面量、索引、长度、写回、遍历 | `m2/array_literal.hust`, `m2/array_write.hust`, `m2/array_sum.hust` |
 | 固定长度 `new i32[N]` | `m2/array_basic.hust` |
+| 动态数组 push/pop/insert/removeAt | `m2/array_dynamic_ops.hust` |
 | f64[] / bool[] / String[] | `m2/array_f64.hust`, `m2/array_bool.hust`, `m2/array_literal_string.hust` |
 | 空数组 | `m2/array_empty.hust` |
 | 二维 jagged、行列长度、遍历 | `m2/array_2d.hust`, `m2/array_jagged.hust`, `m2/array_2d_iter.hust` |
@@ -67,7 +69,7 @@ cd tests
 | split 与字符串数组 | `m2/string_split.hust`, `m2/array_literal_string.hust` |
 | 空字符串 | `m2/string_empty.hust` |
 
-### M3 类、继承与接口（26）
+### M3 类、继承与接口（28）
 
 | 覆盖点 | 代表用例 |
 |--------|----------|
@@ -78,6 +80,8 @@ cd tests
 | 常量字段 | `m3/class_const_field.hust` |
 | 字符串字段方法 | `m3/class_string_field.hust` |
 | 多级继承 / 构造 / 覆盖链 | `m3/class_chain.hust`, `m3/class_inheritance_ctor.hust`, `m3/class_override_chain.hust` |
+| 构造器 `super(...)` | `m3/super_constructor.hust` |
+| 基类变量多态（virtual/override） | `m3/polymorphism_virtual.hust` |
 | 接口基础 / 多接口 / 形状接口 | `m3/interface_basic.hust`, `m3/interface_multiple.hust`, `m3/shape_interface.hust` |
 | 类型化接口 + 接口变量多态 | `m3/interface_typed.hust`, `m3/interface_polymorphism.hust` |
 | 接口方法参数 | `m3/interface_param.hust` |
@@ -116,8 +120,8 @@ cd tests
 ## 3. 当前基线
 
 ```
-Total:    112
-Passed:   112
+Total:    105
+Passed:   105
 Failed:   0
 Negative: 12/12
 ```
@@ -126,11 +130,8 @@ Negative: 12/12
 
 ## 4. 已知边界
 
-- 数组使用 C# 原生数组：支持字面量、索引、`len()`、二维 jagged，不支持 `push/pop/insert/removeAt`。
-- 基类多态调用未生成 `virtual/override`；当前覆盖测试使用具体类型或接口变量。
-- C# 不允许局部变量遮蔽（CS0136），Hust 的 shadowing 用例需改用不同变量名。
+- `bool` 输出为 C# 风格 `True/False`（方言差异；`HUST.*` 统一输出层建立后再决定是否规范化）。
 - 未实现用户模块/多文件工程；`--project` 支持单入口 `settings.config`。
-- `bool` 输出为 C# 风格 `True/False`。
 - `HUST.*` 跨核标准库未实现。
 
 ## 5. 新增用例

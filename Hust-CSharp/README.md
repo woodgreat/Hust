@@ -2,7 +2,7 @@
 
 Hust language core for C# - transpiles Hust source code to C#.
 
-**Version:** 0.1.3.20261128125000
+**Version:** 0.1.4.20261129120000
 
 ## Overview
 
@@ -89,7 +89,7 @@ void main() {
 
 ```bash
 cd tests
-./run_tests.sh        # 112/112：transpile -> dotnet build -> run -> diff（负向 12/12）
+./run_tests.sh        # 105 正向 + 12 负向：transpile -> dotnet build -> run -> diff
 ./core_contract.sh    # info / transpile / build / dialect / project mode
 ```
 

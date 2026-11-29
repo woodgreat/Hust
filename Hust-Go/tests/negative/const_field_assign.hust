@@ -1,0 +1,8 @@
+class Box {
+    public const i32 MAX = 100;
+}
+
+void main() {
+    Box b = new Box();
+    b.MAX = 5;
+}

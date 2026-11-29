@@ -3,7 +3,7 @@
 The Go language core for Hust. Transpiles Hust source code to Go and compiles
 with the Go toolchain.
 
-**Version:** 0.1.2.20261128125000
+**Version:** 0.1.3.20261129120000
 
 ## Role
 
@@ -88,7 +88,7 @@ void main() {
 
 ```bash
 cd tests
-./run_tests.sh            # 150/150 + negative 27/27
+./run_tests.sh            # 125 正向 + negative 30/30
 ./run_tests.sh --quick    # transpile only
 ./core_contract.sh        # info / transpile / build / dialect / project mode
 ```
@@ -103,8 +103,9 @@ Coverage matrix, known boundaries, and how to add tests: `tests/tests.md`.
 - `src/main.go`: core contract CLI
 
 Supported: primitives, variables/constants, operators, control flow, functions,
-arrays (1D/2D/3D, push/pop/insert/removeAt/clear/slice/concat), strings,
-classes/constructors/inheritance/interfaces, enums, project mode.
+arrays (1D/2D/3D, push/pop/insert/removeAt/clear/slice/concat, `new T[n]`), strings,
+classes/constructors/inheritance (`super(...)`, class `const`) /interfaces, enums,
+project mode.
 
 ## Documentation
 

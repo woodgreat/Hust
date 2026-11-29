@@ -1,0 +1,40 @@
+use CSHARP.Console.*;
+
+class Animal {
+    public void speak() {
+        Console.WriteLine("animal");
+    }
+
+    public String kind() {
+        return "animal";
+    }
+}
+
+class Dog extends Animal {
+    public void speak() {
+        Console.WriteLine("dog");
+    }
+
+    public String kind() {
+        return "dog";
+    }
+}
+
+class Puppy extends Dog {
+    public void speak() {
+        Console.WriteLine("puppy");
+    }
+}
+
+void main() {
+    Animal a = new Dog();
+    a.speak();
+    Console.WriteLine(a.kind());
+
+    Dog d = new Puppy();
+    d.speak();
+
+    Animal p = new Puppy();
+    p.speak();
+    Console.WriteLine(p.kind());
+}

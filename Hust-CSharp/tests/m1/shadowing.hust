@@ -1,0 +1,13 @@
+use CSHARP.Console.*;
+
+void main() {
+    i32 x = 1;
+    Console.WriteLine(x);
+
+    if (x > 0) {
+        i32 x = 2;
+        Console.WriteLine(x);
+    }
+
+    Console.WriteLine(x);
+}

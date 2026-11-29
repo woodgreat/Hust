@@ -1,0 +1,27 @@
+use GO.fmt.*;
+
+class MathBox {
+    public const i32 MAX = 100;
+    public const String LABEL = "box";
+    i32 value;
+
+    public MathBox(i32 v) {
+        this.value = v;
+    }
+
+    public i32 total() {
+        return this.value + this.MAX;
+    }
+
+    public String describe() {
+        return this.LABEL + ":" + this.value;
+    }
+}
+
+void main() {
+    MathBox b = new MathBox(7);
+    fmt.Println(b.MAX);
+    fmt.Println(b.LABEL);
+    fmt.Println(b.total());
+    fmt.Println(b.describe());
+}

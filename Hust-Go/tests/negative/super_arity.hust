@@ -1,0 +1,14 @@
+class A {
+    public A(i32 x) {
+    }
+}
+
+class B extends A {
+    public B() {
+        super();
+    }
+}
+
+void main() {
+    B b = new B();
+}
