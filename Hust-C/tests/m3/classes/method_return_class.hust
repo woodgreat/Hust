@@ -1,0 +1,29 @@
+use C.stdio.*;
+
+class Board {
+    i32 size;
+
+    public Board(i32 size) {
+        this.size = size;
+    }
+
+    public i32 get() {
+        return this.size;
+    }
+}
+
+class Factory {
+    public Board make(i32 size) {
+        Board b = new Board(size);
+        return b;
+    }
+}
+
+// F4: a method whose return type is a class used to be skipped entirely
+// (`Factory_make` had a call site but no definition). The local declaration
+// inside the method body also needed `new Board(...)` translated.
+void main() {
+    Factory f = new Factory();
+    Board b = f.make(19);
+    printf("%d\n", b.get());
+}

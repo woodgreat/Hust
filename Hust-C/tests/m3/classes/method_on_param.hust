@@ -1,0 +1,32 @@
+use C.stdio.*;
+
+class Counter {
+    i32 n;
+
+    public Counter(i32 start) {
+        this.n = start;
+    }
+
+    public void bump() {
+        this.n = this.n + 1;
+    }
+
+    public i32 value() {
+        return this.n;
+    }
+}
+
+// F4: a method call on a class-typed parameter used to be rewritten with the
+// parameter name as the prefix (`zz.bump()` -> `Zz_bump(&zz)`), which does not
+// link. It must use the parameter's class (Counter_bump).
+void bumpLocal(Counter c) {
+    c.bump();
+    c.bump();
+}
+
+void main() {
+    Counter a = new Counter(10);
+    bumpLocal(a);
+    // A Hust parameter is a copy, so `a` itself is unchanged.
+    printf("%d\n", a.value());
+}

@@ -10,6 +10,8 @@
 
 static void translator_register_string_params(Translator* translator, const char* params);
 static void translator_register_array_params(Translator* translator, const char* params);
+static void translator_register_class_params(Translator* translator, const char* params);
+static bool translator_try_translate_class_decl(Translator* translator, const char* line);
 
 /* Create a new translator */
 Translator* translator_new(ASTNode* ast, FILE* output) {
@@ -437,6 +439,7 @@ void translator_translate_function(Translator* translator, ASTNode* node) {
     translator_convert_params(translator, sig.params, c_params, sizeof(c_params));
     translator_register_string_params(translator, sig.params);
     translator_register_array_params(translator, sig.params);
+    translator_register_class_params(translator, sig.params);
     
     /* Output function signature */
     translator_output_function_signature(translator, c_return_type, sig.func_name, c_params);
@@ -749,6 +752,53 @@ static bool translator_is_known_class(Translator* translator, const char* name, 
         }
     }
     return false;
+}
+
+/* Register class-typed parameters in the object table.
+ *
+ * `p.method()` is rewritten to `Type_method(&p, ...)`, and the type comes from
+ * that table. Without this, a parameter was never found there and the call
+ * fell back to the parameter name as the prefix (`zz.bump()` -> `Zz_bump`),
+ * which does not link.
+ */
+static void translator_register_class_params(Translator* translator, const char* params) {
+    if (!translator || !params) return;
+
+    const char* p = params;
+    while (*p) {
+        const char* comma = strchr(p, ',');
+        size_t len = comma ? (size_t)(comma - p) : strlen(p);
+        char token[128] = {0};
+        if (len >= sizeof(token)) len = sizeof(token) - 1;
+        memcpy(token, p, len);
+        token[len] = '\0';
+
+        char* s = token;
+        while (*s == ' ' || *s == '\t') s++;
+
+        /* Type token: everything up to the first space or '['. */
+        char* name = s;
+        while (*name && *name != ' ' && *name != '\t' && *name != '[') name++;
+        size_t type_len = (size_t)(name - s);
+
+        while (*name == ' ' || *name == '\t') name++;
+        char* name_end = name;
+        while (*name_end && *name_end != ' ' && *name_end != '\t') name_end++;
+        *name_end = '\0';
+
+        if (type_len > 0 && name[0] && type_len < sizeof(token)) {
+            char type_buf[64] = {0};
+            if (type_len >= sizeof(type_buf)) type_len = sizeof(type_buf) - 1;
+            memcpy(type_buf, s, type_len);
+            type_buf[type_len] = '\0';
+            if (translator_is_known_class(translator, type_buf, type_len)) {
+                translator_register_object(translator, name, type_buf);
+            }
+        }
+
+        if (!comma) break;
+        p = comma + 1;
+    }
 }
 
 static InterfaceInfo* translator_register_interface(Translator* translator, const char* name) {
@@ -2374,7 +2424,7 @@ static bool translator_is_field_declaration(const char* line) {
 }
 
 /* Helper: Check if line is a method definition (inside class) */
-static bool translator_is_method_definition(const char* line) {
+static bool translator_is_method_definition(Translator* translator, const char* line) {
     if (!line) return false;
     
     /* Method definitions have type + name + (params) pattern */
@@ -2414,6 +2464,17 @@ static bool translator_is_method_definition(const char* line) {
                 strncmp(p, "char ", 5) == 0 ||
                 strncmp(p, "String ", 7) == 0 ||
                 strncmp(p, "void ", 5) == 0) {
+                return true;
+            }
+            /* Class-typed return: `Board make()`. Without this the whole
+             * method was skipped, so calls linked against nothing. */
+            size_t type_len = 0;
+            while (p + type_len < space &&
+                   (isalnum((unsigned char)p[type_len]) || p[type_len] == '_')) {
+                type_len++;
+            }
+            if (translator && type_len > 0 &&
+                translator_is_known_class(translator, p, type_len)) {
                 return true;
             }
         } else {
@@ -3121,6 +3182,20 @@ static void translator_emit_class_body(Translator* translator, const char* body,
             continue;
         }
         
+        /* Class-typed local declaration inside a method body:
+         * `Board b = new Board();` must become `Board b = Board_new();`.
+         * The top-level path already does this; method bodies did not, so a
+         * method returning a class emitted an untranslated `new`. */
+        char decl_pre[2048] = {0};
+        const char* decl_src = s;
+        if (translator_rewrite_object_method_calls(translator, s, decl_pre, sizeof(decl_pre))) {
+            decl_src = decl_pre;
+        }
+        if (translator_try_translate_class_decl(translator, decl_src)) {
+            line = strtok_r(NULL, "\n", &saveptr);
+            continue;
+        }
+        
         char rewritten[2048] = {0};
         translator_rewrite_this_line(s, is_ctor, class_name, rewritten, sizeof(rewritten));
         
@@ -3171,6 +3246,7 @@ static void translator_emit_class_method(Translator* translator, const char* sig
     translator_convert_params(translator, params, c_params, sizeof(c_params));
     translator_register_string_params(translator, params);
     translator_register_array_params(translator, params);
+    translator_register_class_params(translator, params);
     bool has_params = strlen(params) > 0;
     
     if (is_ctor) {
@@ -3384,7 +3460,7 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
             
             /* Check if it's a field declaration (not a method) */
             if (translator_is_field_declaration(trimmed) && 
-                !translator_is_method_definition(trimmed)) {
+                !translator_is_method_definition(translator, trimmed)) {
                 /* Parse field: type name; or type name = value; */
                 /* Also handle array: type[dims] name; */
                 char field_type[32] = {0};
@@ -3487,7 +3563,7 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
             char* trimmed = lines[i];
             while (*trimmed == ' ' || *trimmed == '\t') trimmed++;
             if (*trimmed == '\0' || *trimmed == '}') continue;
-            if (!translator_is_method_definition(trimmed)) continue;
+            if (!translator_is_method_definition(translator, trimmed)) continue;
             
             char sig[256] = {0};
             strncpy(sig, trimmed, sizeof(sig) - 1);
