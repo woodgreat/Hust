@@ -18,8 +18,8 @@
 | Conductor | `hustc` | `0.1.2+20261128130000` | `Conductor/Cargo.toml` |
 | Rust core / Rust 语言核 | `hust_rust` | `0.3.16+20261204125800` | `Hust-Rust/Cargo.toml` |
 | C core / C 语言核 | `hust_c` | `0.1.3.20261204155000` | `Hust-C/main.c` (`HUST_C_VERSION`) |
-| C# core / C# 语言核 | `hust_csharp` | `0.1.6.20261204153000` | `Hust-CSharp/Hust-CSharp.csproj`, `src/Program.cs` |
-| Go core / Go 语言核 | `hust_go` | `0.1.4.20261204143000` | `Hust-Go/src/main.go` |
+| C# core / C# 语言核 | `hust_csharp` | `0.1.7.20261204163000` | `Hust-CSharp/Hust-CSharp.csproj`, `src/Program.cs` |
+| Go core / Go 语言核 | `hust_go` | `0.1.5.20261204163000` | `Hust-Go/src/main.go` |
 
 The Hust-Docs repository has no independent version number.
 Hust-Docs 文档仓库没有独立版本号。
@@ -177,6 +177,7 @@ Additional notes / 补充说明：
 | `0.1.4.20261129120000` | 2026-11-29 | `7379eaa` | P1: dynamic arrays upgraded to `List<T>`, `virtual/override`, CS0136 alpha-renaming, `super(...)`; tests 105 + 12.<br>P1：动态数组升级 `List<T>`、`virtual/override`、CS0136 alpha-renaming、`super(...)`；测试 105 + 12。 |
 | `0.1.5.20261204132000` | 2026-12-04 | `3b19760` | F5: `i32[N]` mapped to `int[]` plus `new int[N]`; `public` fields routed through the declaration path; unsupported fixed-size multidimensional arrays report an error.<br>F5：`i32[N]` 映射为 `int[]` 并补 `new int[N]`；`public` 字段回到声明路径；不支持的多维定长数组改为报错。 |
 | `0.1.6.20261204153000` | 2026-12-04 | `e6cd452` | R2: B5 default clone (per-class `Clone()`, copy at init/assign/parameter entry), `.clone()`/`.moveit()`, `usize` rejected with a clear error.<br>R2：B5 默认 clone（每类 `Clone()`，初始化/赋值/参数入口复制）、`.clone()`/`.moveit()`、`usize` 明确报错。 |
+| `0.1.7.20261204163000` | 2026-12-04 | `bdb766a` | R4: copy helper renamed to internal `__HustClone`.<br>R4：复制辅助方法改为内部 `__HustClone`。 |
 
 ## 7. Hust-Go (`hust_go`) / Go 语言核
 
@@ -188,6 +189,7 @@ Additional notes / 补充说明：
 | `0.1.2` (no bump / 未升位) | 2026-11-29 | `b951449` | Case-sensitive module paths.<br>模块路径大小写敏感。 |
 | `0.1.3.20261129120000` | 2026-11-29 | `7379eaa` | P1: `super(...)`, class-level `const`, `new T[n]`, interface blank-return inference; tests 125 + 30.<br>P1：`super(...)`、类内 `const`、`new T[n]`、接口 blank 返回推导；测试 125 + 30。 |
 | `0.1.4.20261204143000` | 2026-12-04 | `8438979` | R1: B5 default clone (per-class `Clone()`, copy at init/assign/call/push), `.clone()`/`.moveit()`; five alias-dependent tests rewritten.<br>R1：B5 默认 clone（每类 `Clone()`，初始化/赋值/调用/push 复制）、`.clone()`/`.moveit()`；五个依赖别名的用例重写。 |
+| `0.1.5.20261204163000` | 2026-12-04 | `bdb766a` | R4: copy helper renamed to `__hustClone`, out of the class API.<br>R4：复制辅助方法改名 `__hustClone`，移出类 API。 |
 
 ## 8. Cross-Component Timeline / 跨部件时间线
 
