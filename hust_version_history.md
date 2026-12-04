@@ -16,9 +16,9 @@
 | Component / 部件 | Artifact / 产物 | Current version / 当前版本 | Version source / 版本来源 |
 |------|------|----------|----------|
 | Conductor | `hustc` | `0.1.2+20261128130000` | `Conductor/Cargo.toml` |
-| Rust core / Rust 语言核 | `hust_rust` | `0.3.13+20261128130000` | `Hust-Rust/Cargo.toml` |
-| C core / C 语言核 | `hust_c` | `0.1.1.20261127084000` | `Hust-C/main.c` (`HUST_C_VERSION`) |
-| C# core / C# 语言核 | `hust_csharp` | `0.1.4.20261129120000` | `Hust-CSharp/Hust-CSharp.csproj`, `src/Program.cs` |
+| Rust core / Rust 语言核 | `hust_rust` | `0.3.16+20261204125800` | `Hust-Rust/Cargo.toml` |
+| C core / C 语言核 | `hust_c` | `0.1.2.20261204131000` | `Hust-C/main.c` (`HUST_C_VERSION`) |
+| C# core / C# 语言核 | `hust_csharp` | `0.1.5.20261204132000` | `Hust-CSharp/Hust-CSharp.csproj`, `src/Program.cs` |
 | Go core / Go 语言核 | `hust_go` | `0.1.3.20261129120000` | `Hust-Go/src/main.go` |
 
 The Hust-Docs repository has no independent version number.
@@ -29,9 +29,9 @@ Hust-Docs 文档仓库没有独立版本号。
 | Component / 部件 | Baseline / 基线 |
 |------|------|
 | Conductor | 76/76 |
-| Hust-Rust | 119 positive + 5 negative + 8 runtime + 63 unit; `--strict` green<br>119 正向 + 5 负向 + 8 运行时 + 63 单元；`--strict` 全绿 |
-| Hust-C | 179/179, negative 11/11<br>179/179，Negative 11/11 |
-| Hust-CSharp | 105/105, negative 12/12<br>105/105，Negative 12/12 |
+| Hust-Rust | 122 positive + 5 negative + 8 runtime + 63 unit; `--strict` green<br>122 正向 + 5 负向 + 8 运行时 + 63 单元；`--strict` 全绿 |
+| Hust-C | 181/181, negative 11/11<br>181/181，Negative 11/11 |
+| Hust-CSharp | 106/106, negative 12/12<br>106/106，Negative 12/12 |
 | Hust-Go | 125/125, negative 30/30<br>125/125，Negative 30/30 |
 
 ## 2. Version Rules / 版本号规则
@@ -139,6 +139,9 @@ Rust 核是历史最长的部件。下表按第 3 位合并同一版本的多次
 | `0.3.11` | 2026-11-01 | `2a45be3` | System module naming rules revised.<br>系统模块命名规则修订。 |
 | `0.3.12` | 2026-11-04～2026-11-27 | `4efbaed` | Version update; fourth timestamp component unified.<br>版本更新；统一补第 4 位时间戳。 |
 | `0.3.13` | 2026-11-28 | `b2a5c61` | Four-core integration; `hust_rust` naming and installation.<br>四核集成；`hust_rust` 命名与安装。 |
+| `0.3.14` | 2026-12-04 | `eefcaf8` | F1: fixed-array `Default` boundary 64→32 (33..64 no longer derives).<br>F1：固定数组 `Default` 边界 64→32（33..64 不再走 derive）。 |
+| `0.3.15` | 2026-12-04 | `13ae5fd` | F2: `usize` accepted in a typed `for` header.<br>F2：typed `for` 头接受 `usize`。 |
+| `0.3.16` | 2026-12-04 | `8749c84` | F3: nested-class array fields (Default detection/value, ctor element writes, nested method params).<br>F3：嵌套类数组字段（Default 检测与取值、构造器元素赋值、嵌套方法参数）。 |
 
 Additional notes / 补充说明：
 
@@ -159,6 +162,7 @@ Additional notes / 补充说明：
 | `0.1.0` | 2026-11-24 | `5009d8e` | Introduced `HUST_C_VERSION`; completed the `transpile/build/info` core contract.<br>引入 `HUST_C_VERSION`，完成 `transpile/build/info` 核心契约。 |
 | `0.1.0.20261127084000` | 2026-11-27 | `9b3d0af` | Added the fourth timestamp component.<br>统一补第 4 位时间戳。 |
 | `0.1.1.20261127084000` | 2026-11-27 | `26f5204` | Third component normalized to start from 1; code stable thereafter at 179/179 + 11 negative.<br>第 3 位统一从 1 起；此后代码保持稳定，179/179 + 11 负向。 |
+| `0.1.2.20261204131000` | 2026-12-04 | `48c6072` | F4: class-typed parameters registered for method calls; class-returning methods emitted; class-typed locals inside method bodies.<br>F4：类类型参数登记以正确改写方法调用；返回类的方法正常生成；方法体内类类型局部声明。 |
 
 ## 6. Hust-CSharp (`hust_csharp`) / C# 语言核
 
@@ -170,6 +174,7 @@ Additional notes / 补充说明：
 | `0.1.3.20261128125000` | 2026-11-28 | `fe31def` | Version bump; systematic suite expanded to 112 cases.<br>版本升位；系统性测试扩展到 112 例。 |
 | `0.1.3` (no bump / 未升位) | 2026-11-29 | `b951449` | Case-sensitive module paths (unified version bump followed in the next commit).<br>模块路径大小写敏感（随后在下一条提交统一升位）。 |
 | `0.1.4.20261129120000` | 2026-11-29 | `7379eaa` | P1: dynamic arrays upgraded to `List<T>`, `virtual/override`, CS0136 alpha-renaming, `super(...)`; tests 105 + 12.<br>P1：动态数组升级 `List<T>`、`virtual/override`、CS0136 alpha-renaming、`super(...)`；测试 105 + 12。 |
+| `0.1.5.20261204132000` | 2026-12-04 | `3b19760` | F5: `i32[N]` mapped to `int[]` plus `new int[N]`; `public` fields routed through the declaration path; unsupported fixed-size multidimensional arrays report an error.<br>F5：`i32[N]` 映射为 `int[]` 并补 `new int[N]`；`public` 字段回到声明路径；不支持的多维定长数组改为报错。 |
 
 ## 7. Hust-Go (`hust_go`) / Go 语言核
 
@@ -199,6 +204,7 @@ Additional notes / 补充说明：
 | 2026-11-27 | Hust-Go core created; all components received the fourth component and third-component normalization.<br>Hust-Go 核建立；全部件补第 4 位、第 3 位从 1 起。 |
 | 2026-11-28 | Four-core integration completed; Rust `0.3.13`, C# `0.1.2`/`0.1.3`, Go `0.1.1`/`0.1.2`.<br>四核集成完成；Rust `0.3.13`、C# `0.1.2`/`0.1.3`、Go `0.1.1`/`0.1.2`。 |
 | 2026-11-29 | Case-sensitive module paths; P1 boundaries closed; C# `0.1.4`, Go `0.1.3`.<br>模块路径大小写敏感；P1 边界收口；C# `0.1.4`、Go `0.1.3`。 |
+| 2026-12-04 | Phoenix trap audit across all four cores; F1–F5 fixed; Rust `0.3.14`–`0.3.16`, C `0.1.2`, C# `0.1.5`.<br>四核复核 Phoenix 陷阱；修复 F1–F5；Rust `0.3.14`–`0.3.16`、C `0.1.2`、C# `0.1.5`。 |
 
 ## 9. Maintenance / 维护方法
 
