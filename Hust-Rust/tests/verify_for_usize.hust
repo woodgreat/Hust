@@ -1,0 +1,48 @@
+// verify_for_usize.hust - F2 regression: usize in the for header
+//
+// `usize` became a declarable type with B4, but the typed for-header regex
+// only listed i8..u64. A `for (usize i = 0; ...)` header was therefore left
+// untouched and rustc rejected it, while `for (u64 i = ...)` worked.
+//
+// `isize` is deliberately absent: it is not a Hust declarable type (it only
+// appears on the Rust side of an explicit cast), so the for header does not
+// accept it either.
+//
+// Source language policy: ASCII only.
+
+void check(bool cond, String name) {
+    if (cond) {
+        println!("  [PASS] {}", name);
+    } else {
+        println!("  [FAIL] {}", name);
+    }
+}
+
+void main() {
+    println!("=== usize for header (F2) ===");
+
+    i32[] a = {10, 20, 30};
+    usize n = a.len();
+    i32 sum = 0;
+    for (usize i = 0; i < n; i = i + 1) {
+        sum = sum + a[i];
+    }
+    check(sum == 60, "usize loop variable walks a dynamic array");
+
+    i32 hits = 0;
+    for (usize j = 0; j < a.len(); j++) {
+        if (j == 1) {
+            continue;
+        }
+        hits = hits + 1;
+    }
+    check(hits == 2, "usize loop with continue and a len() bound");
+
+    usize last = 0;
+    for (usize k = 0; k < 4; k = k + 1) {
+        last = k;
+    }
+    check(last == 3, "usize loop variable ends at 3");
+
+    println!("=== done ===");
+}

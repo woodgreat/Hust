@@ -4849,8 +4849,10 @@ impl Translator {
         let mut result = source.to_string();
 
         // Pattern to match for loop header (body extracted via brace-matching)
+        // `usize` is a declarable Hust type (B4) and belongs here too: without
+        // it the whole header was passed through verbatim and rustc rejected it.
         let header_re = Regex::new(
-            r"for\s*\(\s*(i8|i16|i32|i64|u8|u16|u32|u64)\s+([a-zA-Z_]\w*)\s*=\s*([^;]+)\s*;\s*([^;]+)\s*;\s*([^\)]+)\)"
+            r"for\s*\(\s*(i8|i16|i32|i64|u8|u16|u32|u64|usize)\s+([a-zA-Z_]\w*)\s*=\s*([^;]+)\s*;\s*([^;]+)\s*;\s*([^\)]+)\)"
         ).map_err(|e| TranspileError::TransformError(e.to_string()))?;
 
         // Step 1: Add markers to preserve prefix/postfix information

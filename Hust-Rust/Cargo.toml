@@ -1,6 +1,6 @@
 [package]
 name = "hust-rust"
-version = "0.3.14+20261204123719"
+version = "0.3.15+20261204125100"
 edition = "2021"
 description = "Hust language transpiler for Rust"
 authors = ["wood"]
