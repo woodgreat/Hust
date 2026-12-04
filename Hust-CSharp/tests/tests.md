@@ -69,12 +69,13 @@ cd tests
 | split 与字符串数组 | `m2/string_split.hust`, `m2/array_literal_string.hust` |
 | 空字符串 | `m2/string_empty.hust` |
 
-### M3 类、继承与接口（28）
+### M3 类、继承与接口（29）
 
 | 覆盖点 | 代表用例 |
 |--------|----------|
 | 字段、默认构造、方法、`this` | `m3/class_basic.hust` |
 | 带参构造、getter | `m3/class_constructor.hust`, `m3/class_methods.hust` |
+| B5 默认 clone（赋值/传参/数组字段）、`.clone()`/`.moveit()` | `m3/class_copy_semantics.hust` |
 | 构造中调用方法 / 循环初始化 | `m3/class_this_method.hust`, `m3/class_ctor_loop.hust` |
 | 类字段数组 | `m3/class_field_array.hust` |
 | 常量字段 | `m3/class_const_field.hust` |

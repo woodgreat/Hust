@@ -1,0 +1,52 @@
+use CSHARP.Console.*;
+
+// B5 default-copy semantics on the C# core: a class value assigned, passed or
+// pushed is copied; .clone() asks for a copy explicitly and .moveit() hands the
+// value over without one. Array fields travel with the copy.
+class Box {
+    i32 n;
+    i32[] data;
+
+    public Box(i32 v) {
+        this.n = v;
+        this.data.push(v);
+    }
+
+    public void bump() {
+        this.n = this.n + 1;
+    }
+
+    public i32 get() {
+        return this.n;
+    }
+}
+
+void bumpLocal(Box b) {
+    b.bump();
+}
+
+void main() {
+    Box a = new Box(10);
+    Box b = a;
+    b.bump();
+    Console.WriteLine(a.get());
+    Console.WriteLine(b.get());
+
+    bumpLocal(a);
+    Console.WriteLine(a.get());
+
+    Box c = a.clone();
+    c.bump();
+    Console.WriteLine(a.get());
+    Console.WriteLine(c.get());
+
+    Box d = a.moveit();
+    d.bump();
+    Console.WriteLine(d.get());
+
+    Box e = new Box(1);
+    Box f = e;
+    e.data.push(99);
+    Console.WriteLine(e.data.len());
+    Console.WriteLine(f.data.len());
+}

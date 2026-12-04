@@ -41,6 +41,8 @@ public class Translator
     private readonly Dictionary<string, string> _baseClasses = new();
     private readonly HashSet<string> _classesWithSubclasses = new();
     private readonly Dictionary<string, HashSet<string>> _classMethodKeys = new();
+    private readonly Dictionary<string, Dictionary<string, string>> _classFieldTypes = new();
+    private readonly Dictionary<string, string> _localTypes = new();
     private readonly HashSet<string> _dynamicArrayVars = new();
     private readonly List<Dictionary<string, string>> _localScopes = new();
     private int _shadowCounter;
@@ -157,6 +159,18 @@ public class Translator
                 return result;
             }
             
+            // `usize`/`isize` are Rust-core dialect extensions, not Hust types:
+            // the language's primitives carry their width (i16/i32/...). Fail
+            // loudly here instead of emitting `usize` into C# and letting the
+            // compiler die with an opaque publish error.
+            var rustOnlyType = Regex.Match(processed, @"\b(usize|isize)\s+\w");
+            if (rustOnlyType.Success)
+            {
+                result.Success = false;
+                result.Errors.Add($"Unknown type: {rustOnlyType.Groups[1].Value}");
+                return result;
+            }
+
             // Step 2: Translate line by line
 
             // Pre-scan class names and parameterless constructors so derived
@@ -468,6 +482,22 @@ public class Translator
                 {
                     _classMethodKeys[currentClass].Add(key);
                 }
+                else
+                {
+                    var field = Regex.Match(trimmed,
+                        $@"^(?:public\s+)?(?:const\s+)?({TypePattern})\s+(\w+)\s*(?:[=;])");
+                    if (field.Success &&
+                        !Regex.IsMatch(trimmed, @"^\w+\s*\(") &&
+                        !trimmed.StartsWith("class "))
+                    {
+                        if (!_classFieldTypes.TryGetValue(currentClass, out var map))
+                        {
+                            map = new Dictionary<string, string>();
+                            _classFieldTypes[currentClass] = map;
+                        }
+                        map[field.Groups[2].Value] = field.Groups[1].Value;
+                    }
+                }
             }
 
             depth += trimmed.Count(c => c == '{') - trimmed.Count(c => c == '}');
@@ -579,6 +609,7 @@ public class Translator
 
     private void DeclareParameters(string parameters)
     {
+        var classParams = new List<string>();
         foreach (var part in SplitTopLevel(parameters))
         {
             var trimmed = part.Trim();
@@ -591,6 +622,24 @@ public class Translator
             {
                 _localScopes[^1][match.Groups[1].Value] = match.Groups[1].Value;
             }
+
+            var typed = Regex.Match(trimmed, $@"^({TypePattern})\s+(\w+)$");
+            if (typed.Success)
+            {
+                _localTypes[typed.Groups[2].Value] = typed.Groups[1].Value;
+                if (IsClassTypeName(typed.Groups[1].Value) && !typed.Groups[1].Value.Contains("["))
+                {
+                    classParams.Add(typed.Groups[2].Value);
+                }
+            }
+        }
+
+        // B5: a class-typed parameter arrives as a copy. Cloning at the entry
+        // keeps every call site free of type information.
+        var indent = _inClass ? INDENT_3 : INDENT_2;
+        foreach (var name in classParams)
+        {
+            _output.AppendLine($"{indent}{name} = {name}.Clone();");
         }
     }
 
@@ -779,6 +828,119 @@ public class Translator
         {
             _output.AppendLine($"{INDENT_2}public {className}() {{ }}");
         }
+
+        EmitCloneMethod(className);
+    }
+
+    /// <summary>
+    /// B5: class values copy by default. C# classes are references, so every
+    /// class gets a Clone that MemberwiseClone's the scalar part and then fixes
+    /// up the reference-shaped state (arrays, lists and nested classes).
+    /// </summary>
+    private void EmitCloneMethod(string className)
+    {
+        _output.AppendLine($"{INDENT_2}public {className} Clone()");
+        _output.AppendLine($"{INDENT_2}{{");
+        _output.AppendLine($"{INDENT_3}var c = ({className})this.MemberwiseClone();");
+
+        foreach (var (fieldName, fieldType) in CollectCloneFields(className))
+        {
+            var target = $"c.{fieldName}";
+            var source = $"this.{fieldName}";
+            if (fieldType.EndsWith("[]"))
+            {
+                var element = MapType(fieldType.Substring(0, fieldType.Length - 2));
+                if (_dynamicArrayVars.Contains(fieldName))
+                {
+                    _output.AppendLine($"{INDENT_3}{target} = new List<{element}>({source});");
+                }
+                else
+                {
+                    _output.AppendLine($"{INDENT_3}{target} = ({element}[]){source}.Clone();");
+                }
+            }
+            else if (IsClassTypeName(fieldType))
+            {
+                _output.AppendLine($"{INDENT_3}{target} = {source} == null ? null : {source}.Clone();");
+            }
+        }
+
+        _output.AppendLine($"{INDENT_3}return c;");
+        _output.AppendLine($"{INDENT_2}}}");
+    }
+
+    /// <summary>
+    /// Fields to fix up in Clone: own fields plus every inherited field, since
+    /// MemberwiseClone already copied them all shallowly.
+    /// </summary>
+    private IEnumerable<(string Name, string Type)> CollectCloneFields(string className)
+    {
+        var seen = new HashSet<string>();
+        var chain = new List<string>();
+        var cursor = className;
+        while (cursor != null && _baseClasses.ContainsKey(cursor) && !chain.Contains(cursor))
+        {
+            chain.Add(cursor);
+            cursor = _baseClasses[cursor];
+        }
+        chain.Add(cursor ?? className);
+
+        foreach (var cls in chain)
+        {
+            if (!_classFieldTypes.TryGetValue(cls, out var fields))
+            {
+                continue;
+            }
+            foreach (var (name, type) in fields)
+            {
+                if (seen.Add(name))
+                {
+                    yield return (name, type);
+                }
+            }
+        }
+    }
+
+    private bool IsClassTypeName(string hustType)
+    {
+        if (string.IsNullOrWhiteSpace(hustType))
+        {
+            return false;
+        }
+        var bare = Regex.Replace(hustType.Trim(), @"(?:\[\d*\])+$", "");
+        return _knownClasses.Contains(bare);
+    }
+
+    /// <summary>
+    /// The declared Hust type of a field or local, or null when unknown.
+    /// </summary>
+    private string? ResolveValueType(string name)
+    {
+        if (name.StartsWith("this."))
+        {
+            name = name.Substring(5);
+        }
+        else if (name.StartsWith("self."))
+        {
+            name = name.Substring(5);
+        }
+
+        if (!name.Contains('.') && _localTypes.TryGetValue(name, out var localType))
+        {
+            return localType;
+        }
+
+        var cursor = _currentClass;
+        var guard = 0;
+        while (cursor != null && guard++ < 16)
+        {
+            if (_classFieldTypes.TryGetValue(cursor, out var fields) && fields.TryGetValue(name, out var fieldType))
+            {
+                return fieldType;
+            }
+            cursor = _baseClasses.TryGetValue(cursor, out var parent) ? parent : null;
+        }
+        return null;
     }
 
     private void TranslateInterfaceDeclaration(string trimmed)
@@ -1036,12 +1198,20 @@ public class Translator
         var hustType = match.Groups[1].Value;
         var type = MapType(hustType);
         var name = match.Groups[2].Value;
-        var rest = match.Groups[3].Value;
+        var rawRest = match.Groups[3].Value;
+        var rest = rawRest;
 
         if (!IsKnownType(hustType))
         {
             var baseType = Regex.Replace(hustType, @"(?:\[\d*\])+$", "");
             _semanticErrors.Add($"Unknown type: {baseType}");
+        }
+
+        // Track the declared type so later assignments know whether the value
+        // is a class (B5 copy) or a scalar.
+        if (!hustType.Contains("["))
+        {
+            _localTypes[name] = hustType;
         }
 
         // Translate the initializer first: an inner declaration must not yet
@@ -1058,13 +1228,17 @@ public class Translator
             var elementType = MapType(hustType.Substring(0, hustType.Length - 2));
             var listType = $"List<{elementType}>";
             var listRest = TranslateListInitializer(elementType, rest);
-            _output.AppendLine($"{indent}{listType} {emittedName}{listRest}");
+            // Fields are public like every other field; without this the
+            // List upgrade silently produced a private field.
+            var fieldVis = _inClass && !_inMethod ? "public " : "";
+            _output.AppendLine($"{indent}{fieldVis}{listType} {emittedName}{listRest}");
             return;
         }
 
         CheckTypeMismatch(type, rest);
         rest = TranslateArrayInitializer(hustType, rest);
         rest = EnsureFixedArrayAllocation(hustType, rest);
+        rest = ApplyCopyOnInit(hustType, rest, rawRest);
 
         var prefix = isConst ? "const " : "";
         if (_inClass && !_inMethod)
@@ -1075,6 +1249,72 @@ public class Translator
         {
             _output.AppendLine($"{indent}{prefix}{type} {emittedName}{rest}");
         }
+    }
+
+    /// <summary>
+    /// B5: initialising a class variable from another class value copies it.
+    /// A fresh object, null, an explicit .clone() and an explicit .moveit() are
+    /// already what the author asked for.
+    /// </summary>
+    private string ApplyCopyOnInit(string hustType, string rest, string rawRest)
+    {
+        if (!IsClassTypeName(hustType) || hustType.Contains("["))
+        {
+            return rest;
+        }
+
+        var match = Regex.Match(rest, @"^\s*=\s*(.+);\s*$");
+        if (!match.Success)
+        {
+            return rest;
+        }
+
+        var value = match.Groups[1].Value.Trim();
+        if (value.StartsWith("new ") || value == "null" || value.EndsWith(".Clone()"))
+        {
+            return rest;
+        }
+        if (rawRest.Contains(".moveit()") || rawRest.Contains(".clone()"))
+        {
+            return rest;
+        }
+        return $" = {value}.Clone();";
+    }
+
+    /// <summary>
+    /// B5: `a = b;` on class-typed targets copies b. Only plain paths are
+    /// rewritten; anything else is left to the callee (parameters) or to the
+    /// author's explicit .moveit().
+    /// </summary>
+    private string ApplyCopyOnAssign(string trimmed)
+    {
+        var match = Regex.Match(trimmed, @"^([\w.]+)\s*=\s*([^=].*);$");
+        if (!match.Success)
+        {
+            return trimmed;
+        }
+
+        var target = match.Groups[1].Value;
+        var value = match.Groups[2].Value.Trim();
+
+        var targetType = ResolveValueType(target);
+        if (targetType == null || !IsClassTypeName(targetType) || targetType.Contains("["))
+        {
+            return trimmed;
+        }
+        if (value.StartsWith("new ") || value == "null" || value.EndsWith(".Clone()"))
+        {
+            return trimmed;
+        }
+        if (value.Contains(".moveit()") || value.Contains(".clone()"))
+        {
+            return trimmed;
+        }
+        if (!Regex.IsMatch(value, @"^[\w.]+$"))
+        {
+            return trimmed;
+        }
+        return $"{target} = {value}.Clone();";
     }
 
     /// <summary>
@@ -1236,7 +1476,7 @@ public class Translator
         
         // Method body statements: fixed indent, ignore preprocessor indent
         var stmtIndent = _inClass ? INDENT_3 : INDENT_2;
-        _output.AppendLine($"{stmtIndent}{TranslateExpression(trimmed)}");
+        _output.AppendLine($"{stmtIndent}{TranslateExpression(ApplyCopyOnAssign(trimmed))}");
         AdjustDepth(trimmed);
         UpdateLocalScopesForBraces(trimmed);
     }
@@ -1446,6 +1686,11 @@ public class Translator
         // Translate Hust types to C# types in expressions.
         expr = Regex.Replace(expr, @"\b(i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|String|char)\s+(?=\w)",
             match => MapType(match.Groups[1].Value) + " ");
+
+        // B5 explicit forms: .clone() copies, .moveit() hands the value over.
+        // Both are zero-argument and carry no C# method of their own.
+        expr = Regex.Replace(expr, @"\.clone\(\)", ".Clone()");
+        expr = Regex.Replace(expr, @"\.moveit\(\)", "");
 
         // Translate array types: i32[] -> int[], new i32[3] -> new int[3]
         expr = Regex.Replace(expr, @"\b(i8|i16|i32|i64|u8|u16|u32|u64|f32|f64|bool|String|char)((?:\[[^\]]*\])+)",
