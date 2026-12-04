@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const Version = "0.1.4.20261204143000"
+const Version = "0.1.5.20261204163000"
 
 func main() {
 	if len(os.Args) < 2 {

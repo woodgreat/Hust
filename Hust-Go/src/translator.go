@@ -592,7 +592,7 @@ func (t *Translator) emitInterfaceDecl(iface *InterfaceDecl) {
 // element. Scalars, strings and fixed arrays of scalars ride along on `c := *self`.
 func (t *Translator) emitClone(info *ClassInfo) {
 	name := info.Decl.Name
-	t.line("func (self *%s) Clone() *%s {", name, name)
+	t.line("func (self *%s) __hustClone() *%s {", name, name)
 	t.indent++
 	t.line("if self == nil {")
 	t.indent++
@@ -605,7 +605,7 @@ func (t *Translator) emitClone(info *ClassInfo) {
 		ft := field.Type
 		if ft == nil || len(ft.Dims) == 0 {
 			if t.isClassType(ft) {
-				t.line("c.%s = self.%s.Clone()", goName(fieldName), goName(fieldName))
+				t.line("c.%s = self.%s.__hustClone()", goName(fieldName), goName(fieldName))
 			}
 			continue
 		}
@@ -617,13 +617,13 @@ func (t *Translator) emitClone(info *ClassInfo) {
 				t.line("c.%s = make([]*%s, len(self.%s))", fn, elem.Name, fn)
 				t.line("for i := range self.%s {", fn)
 				t.indent++
-				t.line("c.%s[i] = self.%s[i].Clone()", fn, fn)
+				t.line("c.%s[i] = self.%s[i].__hustClone()", fn, fn)
 				t.indent--
 				t.line("}")
 			} else {
 				t.line("for i := 0; i < %d; i++ {", last)
 				t.indent++
-				t.line("c.%s[i] = self.%s[i].Clone()", fn, fn)
+				t.line("c.%s[i] = self.%s[i].__hustClone()", fn, fn)
 				t.indent--
 				t.line("}")
 			}
@@ -1627,7 +1627,7 @@ func (t *Translator) emitCall(call *CallExpr, expected *Type) string {
 			if len(call.Args) == 0 && (member.Name == "clone" || member.Name == "moveit") {
 				if info, ok := t.classes[recvType.Name]; ok && !info.IsInterface {
 					if member.Name == "clone" {
-						return recv + ".Clone()"
+						return recv + ".__hustClone()"
 					}
 					return recv
 				}
@@ -2418,7 +2418,7 @@ func (t *Translator) copyOnAssign(rendered string, value Expr, target *Type) str
 	if !t.isClassType(t.typeOf(value)) {
 		return rendered
 	}
-	return rendered + ".Clone()"
+	return rendered + ".__hustClone()"
 }
 
 func (t *Translator) coerce(rendered string, from, to *Type) string {

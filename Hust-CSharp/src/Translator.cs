@@ -639,7 +639,7 @@ public class Translator
         var indent = _inClass ? INDENT_3 : INDENT_2;
         foreach (var name in classParams)
         {
-            _output.AppendLine($"{indent}{name} = {name}.Clone();");
+            _output.AppendLine($"{indent}{name} = {name}.__HustClone();");
         }
     }
 
@@ -839,7 +839,7 @@ public class Translator
     /// </summary>
     private void EmitCloneMethod(string className)
     {
-        _output.AppendLine($"{INDENT_2}public {className} Clone()");
+        _output.AppendLine($"{INDENT_2}internal {className} __HustClone()");
         _output.AppendLine($"{INDENT_2}{{");
         _output.AppendLine($"{INDENT_3}var c = ({className})this.MemberwiseClone();");
 
@@ -861,7 +861,7 @@ public class Translator
             }
             else if (IsClassTypeName(fieldType))
             {
-                _output.AppendLine($"{INDENT_3}{target} = {source} == null ? null : {source}.Clone();");
+                _output.AppendLine($"{INDENT_3}{target} = {source} == null ? null : {source}.__HustClone();");
             }
         }
 
@@ -1270,7 +1270,7 @@ public class Translator
         }
 
         var value = match.Groups[1].Value.Trim();
-        if (value.StartsWith("new ") || value == "null" || value.EndsWith(".Clone()"))
+        if (value.StartsWith("new ") || value == "null" || value.EndsWith(".__HustClone()"))
         {
             return rest;
         }
@@ -1278,7 +1278,7 @@ public class Translator
         {
             return rest;
         }
-        return $" = {value}.Clone();";
+        return $" = {value}.__HustClone();";
     }
 
     /// <summary>
@@ -1302,7 +1302,7 @@ public class Translator
         {
             return trimmed;
         }
-        if (value.StartsWith("new ") || value == "null" || value.EndsWith(".Clone()"))
+        if (value.StartsWith("new ") || value == "null" || value.EndsWith(".__HustClone()"))
         {
             return trimmed;
         }
@@ -1314,7 +1314,7 @@ public class Translator
         {
             return trimmed;
         }
-        return $"{target} = {value}.Clone();";
+        return $"{target} = {value}.__HustClone();";
     }
 
     /// <summary>
@@ -1689,7 +1689,7 @@ public class Translator
 
         // B5 explicit forms: .clone() copies, .moveit() hands the value over.
         // Both are zero-argument and carry no C# method of their own.
-        expr = Regex.Replace(expr, @"\.clone\(\)", ".Clone()");
+        expr = Regex.Replace(expr, @"\.clone\(\)", ".__HustClone()");
         expr = Regex.Replace(expr, @"\.moveit\(\)", "");
 
         // Translate array types: i32[] -> int[], new i32[3] -> new int[3]
