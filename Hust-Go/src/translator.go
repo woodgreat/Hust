@@ -426,6 +426,7 @@ func (t *Translator) emitProgram() string {
 			continue
 		}
 		t.emitStruct(info)
+		t.emitClone(info)
 		t.emitConstructor(info)
 		for _, name := range info.MethodOrder {
 			t.emitMethod(info, info.Methods[name])
@@ -577,6 +578,62 @@ func (t *Translator) emitInterfaceDecl(iface *InterfaceDecl) {
 	for _, sig := range iface.Methods {
 		t.line("%s", t.signatureString(sig.Name, sig.Params, t.interfaceRet(sig), true))
 	}
+	t.indent--
+	t.line("}")
+	t.line("")
+}
+
+// emitClone writes the per-class Clone used by the B5 default-copy rule.
+//
+// Go structs are values, but a Hust class is held through a pointer, so
+// `Counter b = a` would alias. Clone returns a new object that owns its
+// reference-shaped state: dynamic arrays are re-allocated, class-typed fields
+// are cloned recursively, and fixed arrays of classes are cloned element by
+// element. Scalars, strings and fixed arrays of scalars ride along on `c := *self`.
+func (t *Translator) emitClone(info *ClassInfo) {
+	name := info.Decl.Name
+	t.line("func (self *%s) Clone() *%s {", name, name)
+	t.indent++
+	t.line("if self == nil {")
+	t.indent++
+	t.line("return nil")
+	t.indent--
+	t.line("}")
+	t.line("c := *self")
+	for _, fieldName := range info.FieldOrder {
+		field := info.Fields[fieldName]
+		ft := field.Type
+		if ft == nil || len(ft.Dims) == 0 {
+			if t.isClassType(ft) {
+				t.line("c.%s = self.%s.Clone()", goName(fieldName), goName(fieldName))
+			}
+			continue
+		}
+		elem := ft.elem()
+		fn := goName(fieldName)
+		last := ft.Dims[len(ft.Dims)-1]
+		if t.isClassType(elem) {
+			if last < 0 {
+				t.line("c.%s = make([]*%s, len(self.%s))", fn, elem.Name, fn)
+				t.line("for i := range self.%s {", fn)
+				t.indent++
+				t.line("c.%s[i] = self.%s[i].Clone()", fn, fn)
+				t.indent--
+				t.line("}")
+			} else {
+				t.line("for i := 0; i < %d; i++ {", last)
+				t.indent++
+				t.line("c.%s[i] = self.%s[i].Clone()", fn, fn)
+				t.indent--
+				t.line("}")
+			}
+			continue
+		}
+		if last < 0 {
+			t.line("c.%s = append(%s(nil), self.%s...)", fn, t.goType(ft), fn)
+		}
+	}
+	t.line("return &c")
 	t.indent--
 	t.line("}")
 	t.line("")
@@ -962,6 +1019,7 @@ func (t *Translator) emitOneVar(v *VarDecl) {
 	var value string
 	if v.Init != nil {
 		value = t.coerce(t.expr(v.Init, v.Type), t.typeOf(v.Init), v.Type)
+		value = t.copyOnAssign(value, v.Init, v.Type)
 		t.checkAssign(v.Type, v.Init, v.Line)
 	}
 
@@ -999,6 +1057,7 @@ func (t *Translator) emitExprStmt(expr Expr) {
 					if len(call.Args) == 1 {
 						recv := t.expr(member.X, nil)
 						value := t.expr(call.Args[0], recvType.elem())
+						value = t.copyOnAssign(value, call.Args[0], recvType.elem())
 						t.line("%s = append(%s, %s)", recv, recv, value)
 						return
 					}
@@ -1008,8 +1067,9 @@ func (t *Translator) emitExprStmt(expr Expr) {
 						if t.isAddressable(member.X) {
 							t.needsInsert = true
 							index := t.coerce(t.expr(call.Args[0], &Type{Name: "i32"}), t.typeOf(call.Args[0]), &Type{Name: "i32"})
-							t.line("__hust_insert(&%s, int(%s), %s)", recv, index,
-								t.expr(call.Args[1], recvType.elem()))
+							value := t.expr(call.Args[1], recvType.elem())
+							value = t.copyOnAssign(value, call.Args[1], recvType.elem())
+							t.line("__hust_insert(&%s, int(%s), %s)", recv, index, value)
 							return
 						}
 					}
@@ -1106,6 +1166,9 @@ func (t *Translator) emitAssign(assign *AssignExpr) {
 	var value string
 	if targetType != nil && targetType.Name != "error" {
 		value = t.coerce(t.expr(assign.Value, targetType), t.typeOf(assign.Value), targetType)
+		if assign.Op == "=" {
+			value = t.copyOnAssign(value, assign.Value, targetType)
+		}
 		t.checkAssign(targetType, assign.Value, assign.Line)
 	} else {
 		value = t.expr(assign.Value, nil)
@@ -1513,6 +1576,14 @@ func (t *Translator) emitCall(call *CallExpr, expected *Type) string {
 			switch member.Name {
 			case "len", "length":
 				return "int32(len(" + recv + "))"
+			case "clone":
+				if len(call.Args) == 0 {
+					return fmt.Sprintf("append(%s(nil), %s...)", t.goType(recvType), recv)
+				}
+			case "moveit":
+				if len(call.Args) == 0 {
+					return recv
+				}
 			case "pop":
 				t.needsPop = true
 				return "__hust_pop(&" + recv + ")"
@@ -1551,6 +1622,16 @@ func (t *Translator) emitCall(call *CallExpr, expected *Type) string {
 
 		// Class / interface methods.
 		if recvType != nil {
+			// B5 explicit forms: .clone() copies, .moveit() hands the value
+			// over without a copy. Both are zero-argument.
+			if len(call.Args) == 0 && (member.Name == "clone" || member.Name == "moveit") {
+				if info, ok := t.classes[recvType.Name]; ok && !info.IsInterface {
+					if member.Name == "clone" {
+						return recv + ".Clone()"
+					}
+					return recv
+				}
+			}
 			if info, ok := t.classes[recvType.Name]; ok {
 				if fd, ok := info.Methods[member.Name]; ok {
 					if len(call.Args) != len(fd.Params) {
@@ -1564,7 +1645,8 @@ func (t *Translator) emitCall(call *CallExpr, expected *Type) string {
 							expected = paramType(fd.Params[i])
 						}
 						rendered := t.expr(arg, expected)
-						args = append(args, t.coerce(rendered, t.typeOf(arg), expected))
+						rendered = t.coerce(rendered, t.typeOf(arg), expected)
+						args = append(args, t.copyOnAssign(rendered, arg, expected))
 					}
 					return fmt.Sprintf("%s.%s(%s)", recv, goName(member.Name), strings.Join(args, ", "))
 				}
@@ -1585,7 +1667,8 @@ func (t *Translator) emitCall(call *CallExpr, expected *Type) string {
 							expected = paramType(sig.Params[i])
 						}
 						rendered := t.expr(arg, expected)
-						args = append(args, t.coerce(rendered, t.typeOf(arg), expected))
+						rendered = t.coerce(rendered, t.typeOf(arg), expected)
+						args = append(args, t.copyOnAssign(rendered, arg, expected))
 					}
 					return fmt.Sprintf("%s.%s(%s)", recv, goName(member.Name), strings.Join(args, ", "))
 				}
@@ -1609,7 +1692,8 @@ func (t *Translator) emitCall(call *CallExpr, expected *Type) string {
 					expected = paramType(fd.Params[i])
 				}
 				rendered := t.expr(arg, expected)
-				args = append(args, t.coerce(rendered, t.typeOf(arg), expected))
+				rendered = t.coerce(rendered, t.typeOf(arg), expected)
+				args = append(args, t.copyOnAssign(rendered, arg, expected))
 			}
 			return fmt.Sprintf("%s(%s)", goName(id.Name), strings.Join(args, ", "))
 		}
@@ -1721,7 +1805,8 @@ func (t *Translator) emitNew(v *NewExpr, expected *Type) string {
 				expected = info.Ctor.Params[i].Type
 			}
 			rendered := t.expr(arg, expected)
-			args = append(args, t.coerce(rendered, t.typeOf(arg), expected))
+			rendered = t.coerce(rendered, t.typeOf(arg), expected)
+			args = append(args, t.copyOnAssign(rendered, arg, expected))
 		}
 		return fmt.Sprintf("New%s(%s)", v.Type.Name, strings.Join(args, ", "))
 	}
@@ -2284,6 +2369,56 @@ func (t *Translator) goType(typ *Type) string {
 		}
 	}
 	return base
+}
+
+func (t *Translator) isClassType(typ *Type) bool {
+	if typ == nil || len(typ.Dims) > 0 {
+		return false
+	}
+	info, ok := t.classes[typ.Name]
+	return ok && !info.IsInterface
+}
+
+func isMoveitCall(e Expr) bool {
+	if call, ok := e.(*CallExpr); ok && len(call.Args) == 0 {
+		if m, ok := call.Callee.(*MemberExpr); ok && m.Name == "moveit" {
+			return true
+		}
+	}
+	return false
+}
+
+func isCloneCall(e Expr) bool {
+	if call, ok := e.(*CallExpr); ok && len(call.Args) == 0 {
+		if m, ok := call.Callee.(*MemberExpr); ok && m.Name == "clone" {
+			return true
+		}
+	}
+	return false
+}
+
+func isNilIdent(e Expr) bool {
+	id, ok := e.(*Ident)
+	return ok && (id.Name == "null" || id.Name == "nil")
+}
+
+// copyOnAssign applies the B5 rule at a copy site: a class value bound to a
+// class-typed target is cloned. A fresh object, an explicit .clone(), an
+// explicit .moveit() and null are already what the author asked for.
+func (t *Translator) copyOnAssign(rendered string, value Expr, target *Type) string {
+	if !t.isClassType(target) {
+		return rendered
+	}
+	if _, ok := value.(*NewExpr); ok {
+		return rendered
+	}
+	if isMoveitCall(value) || isCloneCall(value) || isNilIdent(value) {
+		return rendered
+	}
+	if !t.isClassType(t.typeOf(value)) {
+		return rendered
+	}
+	return rendered + ".Clone()"
 }
 
 func (t *Translator) coerce(rendered string, from, to *Type) string {

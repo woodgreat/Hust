@@ -35,20 +35,24 @@ class Library {
         return result;
     }
     
+    // B5: `findBook` returns a copy, so borrow/return must write through the
+    // container element instead of a local variable.
     public bool borrowBook(String isbn) {
-        Book b = this.findBook(isbn);
-        if (b != null && b.available) {
-            b.available = false;
-            return true;
+        for (i32 i = 0; i < this.bookCount; i++) {
+            if (this.books[i].isbn == isbn && this.books[i].available) {
+                this.books[i].available = false;
+                return true;
+            }
         }
         return false;
     }
     
     public bool returnBook(String isbn) {
-        Book b = this.findBook(isbn);
-        if (b != null && !b.available) {
-            b.available = true;
-            return true;
+        for (i32 i = 0; i < this.bookCount; i++) {
+            if (this.books[i].isbn == isbn && !this.books[i].available) {
+                this.books[i].available = true;
+                return true;
+            }
         }
         return false;
     }

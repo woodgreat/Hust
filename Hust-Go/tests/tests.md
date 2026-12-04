@@ -64,13 +64,14 @@ cd tests
 | len/charAt/substring/大小写/trim/contains/startsWith/endsWith/indexOf/replace/split | `m2/string_methods.hust`, `m2/string_operations.hust` |
 | 字符串数组、字符串构建 | `m2/string_array.hust`, `m2/string_builder.hust` |
 
-### M3 类、继承与接口（37）
+### M3 类、继承与接口（38）
 
 | 覆盖点 | 代表用例 |
 |--------|----------|
 | 字段、构造、方法、`this` | `m3/class_basic.hust`, `m3/class_point.hust` |
 | 对象数组、对象字段 | `m3/class_library.hust`, `m3/class_geometry.hust` |
 | 类作为返回类型、对象数组参数 | `m3/class_return.hust` |
+| B5 默认 clone（赋值/传参/数组字段）、`.clone()`/`.moveit()` | `m3/class_copy_semantics.hust` |
 | extends / 方法覆盖 | `m3/class_inheritance.hust`, `m3/class_animals.hust`, `m3/class_vehicles.hust` |
 | 构造器 `super(...)`（含多级继承） | `m3/super_constructor.hust` |
 | 类内 `const` 字段 | `m3/class_const_field.hust` |
@@ -79,7 +80,8 @@ cd tests
 | 接口参数与接口返回 | `m3/interface_param.hust` |
 | 形状接口（无类型参数） | `m3/shape_interface.hust`, `m3/class_stack_queue.hust` |
 | 接口 blank 返回类型推导 | `m3/interface_blank_return.hust` |
-| null 引用 | `m3/class_bst.hust`, `m3/class_linkedlist.hust`, `m3/class_employee.hust` |
+| null 引用 | `m3/class_bst.hust`, `m3/class_hashmap.hust`, `m3/class_employee.hust` |
+| 对象序列（数组承载；B5 下无共享引用） | `m3/class_linkedlist.hust` |
 | 数据结构综合 | `m3/class_hashmap.hust`, `m3/class_matrix.hust`, `m3/class_stack.hust`, `m3/class_queue.hust` |
 
 ### M4 枚举与工程模式（26）

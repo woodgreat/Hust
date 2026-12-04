@@ -31,14 +31,14 @@ class BankAccount {
         return false;
     }
     
-    public bool transfer(BankAccount other, f32 amount) {
-        if (this.withdraw(amount)) {
-            other.deposit(amount);
-            this.transactionHistory.push("Transferred to " + other.accountNumber + ": " + amount);
-            other.transactionHistory.push("Received from " + this.accountNumber + ": " + amount);
-            return true;
-        }
-        return false;
+    // B5: an object parameter is a copy, so a transfer cannot mutate `other`.
+    // The bank owns the accounts and moves money between its own elements.
+    public void noteTransfer(String target, f32 amount) {
+        this.transactionHistory.push("Transferred to " + target + ": " + amount);
+    }
+    
+    public void noteReceived(String from, f32 amount) {
+        this.transactionHistory.push("Received from " + from + ": " + amount);
     }
     
     public f32 getBalance() {
@@ -86,6 +86,44 @@ class Bank {
         return total;
     }
     
+    public i32 indexOf(String accountNumber) {
+        for (i32 i = 0; i < this.accounts.len(); i++) {
+            if (this.accounts[i].accountNumber == accountNumber) {
+                return i;
+            }
+        }
+        return -1;
+    }
+    
+    public void deposit(String accountNumber, f32 amount) {
+        i32 idx = this.indexOf(accountNumber);
+        if (idx >= 0) {
+            this.accounts[idx].deposit(amount);
+        }
+    }
+    
+    public void withdraw(String accountNumber, f32 amount) {
+        i32 idx = this.indexOf(accountNumber);
+        if (idx >= 0) {
+            this.accounts[idx].withdraw(amount);
+        }
+    }
+    
+    public bool transfer(String fromNumber, String toNumber, f32 amount) {
+        i32 fromIdx = this.indexOf(fromNumber);
+        i32 toIdx = this.indexOf(toNumber);
+        if (fromIdx < 0 || toIdx < 0) {
+            return false;
+        }
+        if (!this.accounts[fromIdx].withdraw(amount)) {
+            return false;
+        }
+        this.accounts[toIdx].deposit(amount);
+        this.accounts[fromIdx].noteTransfer(toNumber, amount);
+        this.accounts[toIdx].noteReceived(fromNumber, amount);
+        return true;
+    }
+    
     public void printAllAccounts() {
         fmt.Println("Bank: " + this.name);
         for (i32 i = 0; i < this.accounts.len(); i++) {
@@ -104,12 +142,12 @@ void main() {
     bank.addAccount(alice);
     bank.addAccount(bob);
     
-    alice.deposit(200.0);
-    alice.withdraw(100.0);
+    bank.deposit("ACC001", 200.0);
+    bank.withdraw("ACC001", 100.0);
     
-    bob.deposit(300.0);
+    bank.deposit("ACC002", 300.0);
     
-    alice.transfer(bob, 150.0);
+    bank.transfer("ACC001", "ACC002", 150.0);
     
     bank.printAllAccounts();
     fmt.Println("Total Bank Balance: " + bank.getTotalBalance());

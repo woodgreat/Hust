@@ -1,39 +1,30 @@
 use GO.fmt.*;
 
+// A list of nodes. Hust has no shared references (B5: assignment and passing
+// copy), so a node cannot be linked by handing the same object to two owners.
+// The list owns its nodes in a dynamic array and walks it by index; that is the
+// idiomatic Hust shape for a sequence of objects.
 class LinkedList {
-    Node head;
+    Node[] nodes;
     
     public LinkedList() {
-        this.head = null;
+        this.nodes = {};
     }
     
     public void add(i32 value) {
-        Node newNode = new Node(value);
-        if (this.head == null) {
-            this.head = newNode;
-        } else {
-            Node current = this.head;
-            while (current.next != null) {
-                current = current.next;
-            }
-            current.next = newNode;
-        }
+        this.nodes.push(new Node(value));
     }
     
     public void print() {
-        Node current = this.head;
-        while (current != null) {
-            fmt.Println(current.value);
-            current = current.next;
+        for (i32 i = 0; i < this.nodes.len(); i++) {
+            fmt.Println(this.nodes[i].value);
         }
     }
     
     public i32 sum() {
         i32 total = 0;
-        Node current = this.head;
-        while (current != null) {
-            total = total + current.value;
-            current = current.next;
+        for (i32 i = 0; i < this.nodes.len(); i++) {
+            total = total + this.nodes[i].value;
         }
         return total;
     }
@@ -41,11 +32,9 @@ class LinkedList {
 
 class Node {
     i32 value;
-    Node next;
     
     public Node(i32 v) {
         this.value = v;
-        this.next = null;
     }
 }
 

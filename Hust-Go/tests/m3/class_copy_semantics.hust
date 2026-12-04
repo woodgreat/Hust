@@ -1,0 +1,53 @@
+use GO.fmt.*;
+
+// B5 default-copy semantics on the Go core: a class value assigned, passed or
+// pushed is copied; .clone() asks for a copy explicitly and .moveit() hands the
+// value over without one. Array fields travel with the copy.
+class Box {
+    i32 n;
+    i32[] data;
+
+    public Box(i32 v) {
+        this.n = v;
+        this.data = {};
+        this.data.push(v);
+    }
+
+    public void bump() {
+        this.n = this.n + 1;
+    }
+
+    public i32 get() {
+        return this.n;
+    }
+}
+
+void bumpLocal(Box b) {
+    b.bump();
+}
+
+void main() {
+    Box a = new Box(10);
+    Box b = a;
+    b.bump();
+    fmt.Println(a.get());
+    fmt.Println(b.get());
+
+    bumpLocal(a);
+    fmt.Println(a.get());
+
+    Box c = a.clone();
+    c.bump();
+    fmt.Println(a.get());
+    fmt.Println(c.get());
+
+    Box d = a.moveit();
+    d.bump();
+    fmt.Println(d.get());
+
+    Box e = new Box(1);
+    Box f = e;
+    e.data.push(99);
+    fmt.Println(e.data.len());
+    fmt.Println(f.data.len());
+}

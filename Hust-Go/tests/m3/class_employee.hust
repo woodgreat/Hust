@@ -65,6 +65,17 @@ class Department {
         return this.getTotalSalary() / this.employees.len();
     }
     
+    // B5: the department owns its employees, so a raise has to go through the
+    // container. Raising a local `Employee` would only change a copy.
+    public void giveRaiseById(String id, f32 percent) {
+        for (i32 i = 0; i < this.employees.len(); i++) {
+            if (this.employees[i].id == id) {
+                this.employees[i].giveRaise(percent);
+                return;
+            }
+        }
+    }
+    
     public Employee getHighestPaid() {
         if (this.employees.len() == 0) {
             return null;
@@ -119,9 +130,9 @@ void main() {
     fmt.Println("---");
     sales.printReport();
     
-    // Give raises
-    alice.giveRaise(10.0);
-    bob.giveRaise(5.0);
+    // Give raises (through the owning department)
+    engineering.giveRaiseById("E001", 10.0);
+    engineering.giveRaiseById("E002", 5.0);
     
     fmt.Println("After raises:");
     engineering.printReport();

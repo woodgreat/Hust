@@ -31,14 +31,19 @@ class BankAccount {
         return false;
     }
     
-    public bool transfer(BankAccount other, f32 amount) {
+    // B5: an object parameter is a copy, so a transfer cannot mutate `other`.
+    // The sender hands the amount back and the caller credits the receiver.
+    public f32 sendTransfer(f32 amount) {
         if (this.withdraw(amount)) {
-            other.deposit(amount);
-            this.transactionHistory.push("Transferred to " + other.accountNumber + ": " + amount);
-            other.transactionHistory.push("Received from " + this.accountNumber + ": " + amount);
-            return true;
+            this.transactionHistory.push("Transferred: " + amount);
+            return amount;
         }
-        return false;
+        return 0.0;
+    }
+    
+    public void receiveTransfer(String from, f32 amount) {
+        this.deposit(amount);
+        this.transactionHistory.push("Received from " + from + ": " + amount);
     }
     
     public f32 getBalance() {
@@ -65,7 +70,10 @@ void main() {
     
     bob.deposit(300.0);
     
-    alice.transfer(bob, 150.0);
+    f32 moved = alice.sendTransfer(150.0);
+    if (moved > 0.0) {
+        bob.receiveTransfer("ACC001", moved);
+    }
     
     alice.printStatement();
     fmt.Println("---");
