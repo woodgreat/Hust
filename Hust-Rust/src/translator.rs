@@ -7094,12 +7094,13 @@ impl Translator {
         let (fields, methods) = self.parse_class_body(body);
         
         // Generate struct
-        // Fix B8: check for large arrays (>64 elements) that don't implement Default
+        // Fix B8: arrays longer than 32 elements have no std Default impl, so
+        // the derive would fail (E0277). Detect them and write Default by hand.
         let has_large_array = fields.iter().any(|f| {
             let re = regex::Regex::new(r"\[(\d+)\]").unwrap();
             if let Some(cap) = re.captures(&f.type_name) {
                 let size: usize = cap[1].parse().unwrap_or(0);
-                size > 64
+                size > 32
             } else {
                 false
             }
@@ -7535,20 +7536,21 @@ impl Translator {
     ) -> String {
         // Add derive macros for Default
         let visibility = if is_public { "pub " } else { "" };
-        // Fix B8: check for large arrays (>64 elements) that don't implement Default
-        // Supports both Hust format (i32[169]) and Rust format ([i32; 169])
+        // Fix B8: arrays longer than 32 elements have no std Default impl, so
+        // the derive would fail (E0277). Supports both Hust format (i32[169])
+        // and Rust format ([i32; 169]).
         let has_large_array = fields.iter().any(|f| {
             // Try Rust format: [elem; size]
             let re_rust = regex::Regex::new(r"\[\w+;\s*(\d+)\]").unwrap();
             if let Some(cap) = re_rust.captures(&f.type_name) {
                 let size: usize = cap[1].parse().unwrap_or(0);
-                return size > 64;
+                return size > 32;
             }
             // Try Hust format: type[size]
             let re_hust = regex::Regex::new(r"\[(\d+)\]").unwrap();
             if let Some(cap) = re_hust.captures(&f.type_name) {
                 let size: usize = cap[1].parse().unwrap_or(0);
-                return size > 64;
+                return size > 32;
             }
             false
         });

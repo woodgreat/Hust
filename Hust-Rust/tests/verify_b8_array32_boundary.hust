@@ -1,0 +1,99 @@
+// verify_b8_array32_boundary.hust - B8 regression: the Default boundary is 32
+//
+// Rust implements Default for [T; N] only for N <= 32. A class field longer
+// than that needs a hand-written Default, otherwise the derive fails with
+// E0277. The check used to run at > 64, so 33..64 fell through the crack and
+// the exact shape Phoenix hit (i32[64]) still failed to build.
+//
+// Source language policy: ASCII only.
+
+void check(bool cond, String name) {
+    if (cond) {
+        println!("  [PASS] {}", name);
+    } else {
+        println!("  [FAIL] {}", name);
+    }
+}
+
+// 32: still on the derive path.
+class At32 {
+    i32[32] a;
+    i32 tail;
+
+    public At32() {
+        this.a[0] = 32;
+        this.a[31] = 320;
+        this.tail = 3;
+    }
+
+    public i32 at(i32 i) {
+        return this.a[i];
+    }
+
+    public i32 t() {
+        return this.tail;
+    }
+}
+
+// 33 and 64: past the std limit, the window that used to break.
+class Over32 {
+    i32[33] b;
+    i32[64] c;
+
+    public Over32() {
+        this.b[0] = 33;
+        this.c[0] = 64;
+        this.c[63] = 640;
+    }
+
+    public i32 gb() {
+        return this.b[0];
+    }
+
+    public i32 gc() {
+        return this.c[0];
+    }
+
+    public i32 gc_end() {
+        return this.c[63];
+    }
+}
+
+// 65 and 100: the range the old check already covered.
+class WayOver {
+    i32[65] d;
+    i32[100] e;
+
+    public WayOver() {
+        this.d[64] = 65;
+        this.e[99] = 100;
+    }
+
+    public i32 gd() {
+        return this.d[64];
+    }
+
+    public i32 ge() {
+        return this.e[99];
+    }
+}
+
+void main() {
+    println!("=== Fixed array Default boundary (B8) ===");
+
+    At32 x = new At32();
+    check(x.at(0) == 32, "32-element field keeps its value");
+    check(x.at(31) == 320, "last element of the 32-element field");
+    check(x.t() == 3, "scalar field beside the array survives Default");
+
+    Over32 y = new Over32();
+    check(y.gb() == 33, "33-element field compiles and holds a value");
+    check(y.gc() == 64, "64-element field compiles and holds a value");
+    check(y.gc_end() == 640, "last element of the 64-element field");
+
+    WayOver z = new WayOver();
+    check(z.gd() == 65, "65-element field still works");
+    check(z.ge() == 100, "100-element field still works");
+
+    println!("=== done ===");
+}
