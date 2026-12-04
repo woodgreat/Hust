@@ -77,51 +77,54 @@ tests/
 
 ---
 
-## 4. 用例清单（目标 170）
+## 4. 用例清单（当前 182）
 
-### M1：可编译基线（78）
+### M1：可编译基线（80）
 
 | 目录 | 数量 | 内容 |
 |------|------|------|
 | `m1/pure/types` | 12 | i8/i16/i32/i64/u8/u16/u32/u64/f32/f64/bool/char 声明与赋值 |
 | `m1/pure/expressions` | 8 | 算术优先级、括号、位运算、比较、逻辑、复合赋值、一元运算、显式转换 |
-| `m1/pure/functions` | 6 | 无参、带参、返回值、递归、多参数、public |
-| `m1/pure/control_flow` | 16 | if/else、else-if、while、for 各形态、嵌套、break、continue、单语句体 |
+| `m1/pure/functions` | 7 | 无参、带参、返回值、递归、多参数、public |
+| `m1/pure/control_flow` | 17 | if/else、else-if、while、for 各形态、嵌套、break、continue、单语句体 |
 | `m1/c_stdio` | 10 | printf 字符串/整数/浮点/多参数/转义/换行/负数/字符/布尔/组合 |
 | `m1/c_stdlib` | 8 | malloc/free、calloc、realloc、数组分配、结构分配、失败检查 |
 | `m1/c_string` | 10 | strlen/strcpy/strcat/strcmp/memcpy/memset/组合 |
 | `m1/c_math` | 8 | sqrt/pow/fabs/floor/ceil/min/max/组合 |
 
-### M2：运行时与数组（32）
+### M2：运行时与数组（33）
 
 | 目录 | 数量 | 内容 |
 |------|------|------|
-| `m2/arrays` | 22 | 静态 1D/2D/3D/N-D、`{0}`、无初始化、动态 1D push/pop/len/index、动态 2D/3D push([])、切片、数组参数/返回/字段、replaceit、const 维度 |
+| `m2/arrays` | 23 | 静态 1D/2D/3D/N-D、`{0}`、无初始化、动态 1D push/pop/len/index、动态 2D/3D push([])、切片、数组参数/返回/字段、replaceit、const 维度 |
 | `m2/strings` | 10 | 字面量、拼接、比较、len、方法、自动转换、参数、返回、对象数组、空串 |
 
-### M3：面向对象（29）
+### M3：面向对象（32）
 
 | 目录 | 数量 | 内容 |
 |------|------|------|
-| `m3/classes` | 16 | 最简类、字段、方法、显式/隐式构造、构造语句、可见性、嵌套类、类返回、对象数组、clone、moveit、readonly、静态工厂 |
+| `m3/classes` | 19 | 最简类、字段、方法、显式/隐式构造、构造语句、可见性、嵌套类、类返回、对象数组、clone/moveit、readonly、静态工厂；2026-12-04 新增类参数方法调用、返回类的方法、clone 值语义 |
 | `m3/inheritance` | 5 | 单层、多级、super()、父类字段/方法、上转型 |
 | `m3/interfaces` | 8 | 形状接口、无类型参数、多实现、接口变量、动态分发、参数/返回、多态容器 |
 
-### M4：其余语言特性（21）
+### M4：其余语言特性（29）
 
 | 目录 | 数量 | 内容 |
 |------|------|------|
 | `m4/enum_match` | 6 | enum 定义、全分支、非穷尽、块分支、enum 变量、match 默认分支 |
 | `m4/modules` | 5 | C.stdio/C.stdlib/C.string/C.math 导入、未导入报错前置 |
+| `m4/modules_user` | 7 | 用户模块/命名空间/别名/前缀/精确导入、类模块、依赖链（项目目录只计入口） |
 | `m4/negative` | 11 | self 弃用、接口类型字、重复构造、RUST.* 拒绝、println! 拒绝、混核、缺导入、无效 C.* item、未实现 HUST.*、模块路径大小写、编译器 stderr 为空 |
 
-### C 专属（10，待 Q1 确认）
+### C 专属（8）
 
-指针声明/解引用/指针运算/二级指针/null/sizeof/裸 malloc 数组/C 风格数组/struct/入口签名。
+指针声明/解引用/写回/运算/参数/二级指针/null/sizeof/C 风格数组。
 
 ### 合计
 
-78 + 32 + 29 + 21 + 10 = **170**。
+80 + 33 + 32 + 29 + 8 = **182**（含 11 个负向）。
+
+当前基线（2026-12-04）：`Total 182 / Passed 182 / Failed 0 / Negative 11/11`。
 
 ---
 
@@ -174,33 +177,40 @@ make
 
 - 旧 130 个用例：121 个逐字节复制自 Hust-Rust，120 个 Rust 方言复制品已删除。
 - 10 个旧种子移至 `legacy/`，不纳入基线，待改写。
-- 新测试组已生成 **179 个用例**：
+- 新测试组已生成 **182 个用例**：
   - M1：80 个（pure 42 + c_stdio 10 + c_math 8 + c_stdlib 8 + c_string 10 + 2 个多行 smoke）
   - M2：33 个（arrays 23 + strings 10）
-  - M3：29 个（classes 16 + inheritance 5 + interfaces 8）
+  - M3：32 个（classes 19 + inheritance 5 + interfaces 8）
   - M4：29 个（enum_match 6 + modules 5 + negative 11 + modules_user 7）
   - C-specific：8 个（指针、C 风格数组、null、sizeof）
-- 已超过 Hust-Rust 的 134 个活跃用例。
-- 2026-11-22 晚基线：
+- 正向 171 个，已超过 Hust-Rust 的 122 个正向用例。
+- 2026-11-22 晚基线（历史）：
   - M1：80/80 通过
   - M2：33/33 通过
   - M3：29/29 通过
   - M4：28/28 通过
   - C-specific：8/8 通过
   - 总计：179/179
+- 2026-12-04 基线（Phoenix 复核轮）：
+  - M1：80/80 通过
+  - M2：33/33 通过
+  - M3：32/32 通过（新增 `method_on_param`、`method_return_class`、`clone_value`）
+  - M4：29/29 通过
+  - C-specific：8/8 通过
+  - 总计：182/182，负向 11/11
 - M1 已修复：DEBUG 输出、i8/i16/u8-u64 映射、函数调用被误判、C.* 通配导入、RUST.*/HUST.*/println! 方言错误、`int main`、pass、const、显式转换、for 块更新、单语句循环体、C.stdlib/C.string。
 - M2 已修复：HustVec 运行时、静态 1D/N 维数组、动态 1D/2D/3D 数组、push/pop/len/index、replaceit、切片、const 维度、数组参数、HustString 运行时、String 声明/拼接/比较/长度/参数/返回、String 对象数组、数组返回（out-param 降级）。
 - M3 已修复：类方法体解析、value 语义构造/隐式构造、字段/方法/可见性/readonly、clone/moveit、类返回、对象数组、继承、super()、父类字段/方法调用、接口 vtable/handle、接口变量/参数/返回/多态容器、嵌套类扁平化。
 - M4 已修复：enum 类型注册与成员改写、match/switch/case/块分支、self 弃用、接口类型字、重复构造、先导入才能用 I/O 的负向检查、用户模块/命名空间/use（项目模式、settings.config 路径、依赖链、类模块、别名导入）。
 - C-specific 边界（2026-11-22 owner 确认，暂定先用）：允许指针、C 风格数组、`null`、`sizeof`、C 库调用；`struct` 后续再补。
-- 当前全部测试组通过：179/179，负向 11/11。
+- 当前全部测试组通过：182/182，负向 11/11。
 - 下一步：内存/越界安全闭环、错误处理、C 方言 struct/函数指针、HUST.* 与真实项目级用例。
 
 ---
 
 ## 8. 核心契约测试
 
-`tests/core_contract.sh` 独立于 179 个语言用例，验证 Conductor 核心契约与旧 CLI 兼容：
+`tests/core_contract.sh` 独立于 182 个语言用例，验证 Conductor 核心契约与旧 CLI 兼容：
 
 - `hust_c info` 输出 protocol/name/capabilities
 - `transpile --out-dir` 生成 C 文件与 runtime 头文件

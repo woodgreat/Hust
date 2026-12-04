@@ -197,10 +197,18 @@ Runner 覆盖：
   `verify_b1_use.hust` 已改为小写，并新增
   `expect_fail_uppercase_system_namespace.hust` 锁定该规则。
 
-当前基线（2026-11-28）：
+2026-12-04 新增（Phoenix 复核）：
+
+- `verify_b8_array32_boundary.hust`：固定数组字段 32/33/64/65/100 的 `Default`
+  边界（F1）。
+- `verify_for_usize.hust`：typed for 头的 `usize` 计数变量（F2）。
+- `verify_nested_array_field.hust`：嵌套类的数组字段、构造器元素写回与
+  大数组 `Default`（F3）。
+
+当前基线（2026-12-04）：
 
 ```text
-Pass:                119
+Pass:                122
 Negative expected:   5
 Runtime:             8
 Unit tests:          63 passed

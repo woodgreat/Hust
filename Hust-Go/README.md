@@ -3,7 +3,7 @@
 The Go language core for Hust. Transpiles Hust source code to Go and compiles
 with the Go toolchain.
 
-**Version:** 0.1.3.20261129120000
+**Version:** 0.1.6.20261204174830
 
 ## Role
 

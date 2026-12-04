@@ -30,9 +30,9 @@ Hust-Docs 文档仓库没有独立版本号。
 |------|------|
 | Conductor | 76/76 |
 | Hust-Rust | 122 positive + 5 negative + 8 runtime + 63 unit; `--strict` green<br>122 正向 + 5 负向 + 8 运行时 + 63 单元；`--strict` 全绿 |
-| Hust-C | 182/182, negative 11/11<br>182/182，Negative 11/11 |
-| Hust-CSharp | 107/107, negative 12/12<br>107/107，Negative 12/12 |
-| Hust-Go | 126/126, negative 30/30<br>126/126，Negative 30/30 |
+| Hust-C | 182/182 total (171 positive + 11 negative)<br>182/182 总计（171 正向 + 11 负向） |
+| Hust-CSharp | 119/119 total (107 positive + 12 negative)<br>119/119 总计（107 正向 + 12 负向） |
+| Hust-Go | 156/156 positive + 30/30 negative<br>156/156 正向 + 30/30 负向 |
 
 ## 2. Version Rules / 版本号规则
 
@@ -215,6 +215,7 @@ Additional notes / 补充说明：
 | 2026-11-29 | Case-sensitive module paths; P1 boundaries closed; C# `0.1.4`, Go `0.1.3`.<br>模块路径大小写敏感；P1 边界收口；C# `0.1.4`、Go `0.1.3`。 |
 | 2026-12-04 | Phoenix trap audit across all four cores; F1–F5 fixed; Rust `0.3.14`–`0.3.16`, C `0.1.2`, C# `0.1.5`.<br>四核复核 Phoenix 陷阱；修复 F1–F5；Rust `0.3.14`–`0.3.16`、C `0.1.2`、C# `0.1.5`。 |
 | 2026-12-04 | Second round: B5 default clone on every core; `.clone()`/`.moveit()` on all cores. Round versions: Rust `0.3.17`, Go `0.1.6`, C# `0.1.8`, C `0.1.4`.<br>第二轮：四核落实 B5 默认 clone；四核支持 `.clone()`/`.moveit()`。收口版本：Rust `0.3.17`、Go `0.1.6`、C# `0.1.8`、C `0.1.4`。 |
+| 2026-12-04 | Documentation round: dev guides, per-core test baselines, and the work log updated to the round versions; no code or version change.<br>文档收口：开发指引、各核测试基线与工作日志同步到本轮版本；不改代码、不升版本。 |
 
 ## 9. Maintenance / 维护方法
 

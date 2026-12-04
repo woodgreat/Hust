@@ -2,7 +2,7 @@
 
 Hust language core for C# - transpiles Hust source code to C#.
 
-**Version:** 0.1.4.20261129120000
+**Version:** 0.1.8.20261204174830
 
 ## Overview
 
