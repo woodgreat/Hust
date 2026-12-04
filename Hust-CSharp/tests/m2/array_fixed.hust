@@ -1,0 +1,41 @@
+use CSHARP.Console.*;
+
+// F5: a fixed-size Hust array (i32[N]) used to be mapped to `int[N]`, which is
+// not valid C#, and the failure surfaced as an opaque "dotnet publish failed".
+// The type is now int[] with an explicit allocation: locals and fields declared
+// without an initializer get `new int[N]`, parameters become int[].
+
+class Grid {
+    public i32[64] cells;
+
+    public Grid() {
+        this.cells[0] = 64;
+        this.cells[63] = 640;
+    }
+
+    public i32 at(i32 i) {
+        return this.cells[i];
+    }
+}
+
+i32 sum5(i32[5] a) {
+    i32 t = 0;
+    for (i32 i = 0; i < 5; i++) {
+        t = t + a[i];
+    }
+    return t;
+}
+
+void main() {
+    i32[5] x = {1, 2, 3, 4, 5};
+    Console.WriteLine(sum5(x));
+
+    i32[4] y;
+    y[0] = 7;
+    y[3] = 9;
+    Console.WriteLine(y[0] + y[3]);
+
+    Grid g = new Grid();
+    Console.WriteLine(g.at(0));
+    Console.WriteLine(g.at(63));
+}

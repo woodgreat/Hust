@@ -50,12 +50,12 @@ cd tests
 | 注释保护 / 字符串转义 | `m1/comments.hust`, `m1/string_escape.hust` |
 | 空 main / Hello World | `m1/empty_main.hust`, `m1/hello.hust` |
 
-### M2 数组与字符串（29）
+### M2 数组与字符串（30）
 
 | 覆盖点 | 代表用例 |
 |--------|----------|
 | 数组字面量、索引、长度、写回、遍历 | `m2/array_literal.hust`, `m2/array_write.hust`, `m2/array_sum.hust` |
-| 固定长度 `new i32[N]` | `m2/array_basic.hust` |
+| 固定长度 `i32[N]` / `new i32[N]` | `m2/array_fixed.hust`, `m2/array_basic.hust` |
 | 动态数组 push/pop/insert/removeAt | `m2/array_dynamic_ops.hust` |
 | f64[] / bool[] / String[] | `m2/array_f64.hust`, `m2/array_bool.hust`, `m2/array_literal_string.hust` |
 | 空数组 | `m2/array_empty.hust` |

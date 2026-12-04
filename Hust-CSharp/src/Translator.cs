@@ -83,12 +83,14 @@ public class Translator
     
     private string MapType(string hustType)
     {
-        // Handle array types: i32[] -> int[], i32[5] -> int[5], Person[][] -> Person[][]
+        // Handle array types: i32[] -> int[], i32[5] -> int[], Person[][] -> Person[][]
+        // C# has no T[5] type, so a fixed size only survives at the allocation
+        // site (`new int[5]`); the type itself is always T[].
         var arrayMatch = Regex.Match(hustType, @"^(\w+)((?:\[\d*\])*)$");
         if (arrayMatch.Success)
         {
             var baseType = arrayMatch.Groups[1].Value;
-            var arraySuffix = arrayMatch.Groups[2].Value;
+            var arraySuffix = Regex.Replace(arrayMatch.Groups[2].Value, @"\[\d+\]", "[]");
             var mappedBase = TypeMap.ContainsKey(baseType) ? TypeMap[baseType] : baseType;
             return mappedBase + arraySuffix;
         }
@@ -1000,7 +1002,12 @@ public class Translator
 
     private bool IsVariableDeclaration(string trimmed)
     {
-        var candidate = trimmed.StartsWith("const ") ? trimmed.Substring(6).Trim() : trimmed;
+        var withoutVisibility = trimmed.StartsWith("public ")
+            ? trimmed.Substring(7).Trim()
+            : trimmed;
+        var candidate = withoutVisibility.StartsWith("const ")
+            ? withoutVisibility.Substring(6).Trim()
+            : withoutVisibility;
         if (candidate.StartsWith("return ") || candidate.StartsWith("new "))
         {
             return false;
@@ -1011,7 +1018,13 @@ public class Translator
     private void TranslateVariableDeclaration(string line, string trimmed)
     {
         var isConst = trimmed.StartsWith("const ");
-        var candidate = isConst ? trimmed.Substring(6).Trim() : trimmed;
+        // A `public` field is still a declaration; without stripping the
+        // modifier here the line missed TypePattern and fell through to the
+        // expression path, which maps the base type only (public int[64] a;).
+        var withoutVisibility = trimmed.StartsWith("public ")
+            ? trimmed.Substring(7).Trim()
+            : trimmed;
+        var candidate = isConst ? withoutVisibility.Substring(6).Trim() : withoutVisibility;
 
         var match = Regex.Match(candidate, $@"^({TypePattern})\s+(\w+)(.*)$");
         if (!match.Success)
@@ -1051,6 +1064,7 @@ public class Translator
 
         CheckTypeMismatch(type, rest);
         rest = TranslateArrayInitializer(hustType, rest);
+        rest = EnsureFixedArrayAllocation(hustType, rest);
 
         var prefix = isConst ? "const " : "";
         if (_inClass && !_inMethod)
@@ -1061,6 +1075,37 @@ public class Translator
         {
             _output.AppendLine($"{indent}{prefix}{type} {emittedName}{rest}");
         }
+    }
+
+    /// <summary>
+    /// A fixed-size Hust array declared without an initializer (`i32[5] a;`)
+    /// needs an explicit allocation in C#: arrays are references, so without
+    /// `new int[5]` the variable stays null. The declared type has already been
+    /// mapped to `int[]` when this runs.
+    /// </summary>
+    private string EnsureFixedArrayAllocation(string hustType, string rest)
+    {
+        if (!Regex.IsMatch(rest, @"^\s*;\s*$"))
+        {
+            return rest;
+        }
+
+        var match = Regex.Match(hustType, @"^(\w+)((?:\[\d+\])+)$");
+        if (!match.Success)
+        {
+            return rest;
+        }
+
+        var sizes = Regex.Matches(match.Groups[2].Value, @"\[(\d+)\]");
+        if (sizes.Count > 1)
+        {
+            _semanticErrors.Add(
+                $"fixed-size multidimensional arrays are not supported by the C# core; use T[][] ({hustType})");
+            return rest;
+        }
+
+        var baseType = MapType(match.Groups[1].Value);
+        return $" = new {baseType}[{sizes[0].Groups[1].Value}];";
     }
 
     /// <summary>
