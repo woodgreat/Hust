@@ -1405,6 +1405,24 @@ static bool translator_rewrite_object_method_calls(Translator* translator,
                                  strcmp(method, "clone") == 0 ||
                                  strcmp(method, "to_string") == 0);
                 
+                /* B5 explicit forms: .clone() asks for a copy, .moveit() hands
+                 * the value over. A C struct is already a value, so both
+                 * reduce to the expression itself. */
+                if (cls && (strcmp(method, "clone") == 0 || strcmp(method, "moveit") == 0) &&
+                    *r == '(') {
+                    const char* close = r + 1;
+                    int depth = 1;
+                    while (*close && depth > 0) {
+                        if (*close == '(') depth++;
+                        else if (*close == ')') depth--;
+                        close++;
+                    }
+                    o += (size_t)snprintf(out + o, out_size - o, "%s", name);
+                    changed = true;
+                    p = close;
+                    continue;
+                }
+                
                 /* Parent member call: obj.Parent.method(args) */
                 if (cls && *r == '.') {
                     const char* m2 = r + 1;

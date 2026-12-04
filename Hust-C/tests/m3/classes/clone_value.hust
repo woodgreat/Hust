@@ -1,0 +1,29 @@
+use C.stdio.*;
+
+class Counter {
+    i32 n;
+
+    public Counter(i32 start) {
+        this.n = start;
+    }
+
+    public void bump() {
+        this.n = this.n + 1;
+    }
+
+    public i32 value() {
+        return this.n;
+    }
+}
+
+void main() {
+    Counter a = new Counter(1);
+    Counter b = a.clone();
+    b.bump();
+    printf("%d\n", a.value());
+    printf("%d\n", b.value());
+
+    Counter c = a.moveit();
+    c.bump();
+    printf("%d\n", c.value());
+}
