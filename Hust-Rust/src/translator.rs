@@ -7097,15 +7097,20 @@ impl Translator {
         
         // Generate struct
         // Fix B8: arrays longer than 32 elements have no std Default impl, so
-        // the derive would fail (E0277). Detect them and write Default by hand.
+        // the derive would fail. Field types are already in Rust form here
+        // ([i32; 100]), so the Hust form (i32[100]) is checked as a fallback.
         let has_large_array = fields.iter().any(|f| {
-            let re = regex::Regex::new(r"\[(\d+)\]").unwrap();
-            if let Some(cap) = re.captures(&f.type_name) {
+            let re_rust = regex::Regex::new(r"\[\w+;\s*(\d+)\]").unwrap();
+            if let Some(cap) = re_rust.captures(&f.type_name) {
                 let size: usize = cap[1].parse().unwrap_or(0);
-                size > 32
-            } else {
-                false
+                return size > 32;
             }
+            let re_hust = regex::Regex::new(r"\[(\d+)\]").unwrap();
+            if let Some(cap) = re_hust.captures(&f.type_name) {
+                let size: usize = cap[1].parse().unwrap_or(0);
+                return size > 32;
+            }
+            false
         });
         
         let mut result = if has_large_array {
@@ -7128,13 +7133,10 @@ impl Translator {
             result.push_str("\n        Self {");
             for field in &fields {
                 let rust_field = field.name.clone();  // r73: keep author spelling
-                // For array types like [i32; 169], generate [0; 169]
-                let re = regex::Regex::new(r"\[(\d+)\]").unwrap();
+                // [i32; 100] is a type; the value is [0; 100].
+                let re = regex::Regex::new(r"\[\w+;\s*(\d+)\]").unwrap();
                 let default_value = if let Some(cap) = re.captures(&field.type_name) {
-                    let size = &cap[1];
-                    // Extract element type from [elem; size]
-                    let elem_type = field.type_name.trim_start_matches('[').split(';').next().unwrap_or("i32").trim();
-                    format!("[{}; {}]", elem_type, size)
+                    format!("[0; {}]", &cap[1])
                 } else {
                     "Default::default()".to_string()
                 };
@@ -7170,13 +7172,34 @@ impl Translator {
                 };
                 result.push_str(&sig);
                 // Collect field assignments: self.field = value;
+                // Anything else in the body (array element writes, method
+                // calls, ...) becomes an "other statement" that runs against
+                // a bound `obj`, so it is not silently dropped.
                 let mut field_assignments = Vec::new();
+                let mut other_statements: Vec<String> = Vec::new();
                 if let Some(ref body) = method.body {
                     let body_content = body.trim_start_matches('{').trim_end_matches('}');
                     let assign_re = regex::Regex::new(r"(?:self|this)\.(\w+)\s*=\s*([^;]+);").unwrap();
+                    let mut last_end = 0usize;
                     for cap in assign_re.captures_iter(body_content) {
+                        let whole = cap.get(0).unwrap();
+                        // Text between the previous assignment and this one.
+                        if whole.start() > last_end {
+                            let stmt = body_content[last_end..whole.start()].trim();
+                            if !stmt.is_empty() && stmt != ";" {
+                                other_statements.push(stmt.to_string());
+                            }
+                        }
+                        last_end = whole.end();
+
                         let field_name = &cap[1];
                         let mut value = cap[2].trim().to_string();
+                        // self.method() in the value cannot live inside a
+                        // struct literal; run the whole statement afterwards.
+                        if value.contains("self.") || value.contains("this.") {
+                            other_statements.push(whole.as_str().to_string());
+                            continue;
+                        }
                         if value.starts_with('{') && value.ends_with('}') {
                             value = format!("[{}]", &value[1..value.len()-1]);
                         } else if value.starts_with('"') && value.ends_with('"') && value.len() >= 2 {
@@ -7197,7 +7220,14 @@ impl Translator {
                         }
                         field_assignments.push(format!("{}: {}", field_name, value));
                     }
+                    if last_end < body_content.len() {
+                        let stmt = body_content[last_end..].trim();
+                        if !stmt.is_empty() && stmt != ";" {
+                            other_statements.push(stmt.to_string());
+                        }
+                    }
                 }
+                other_statements.retain(|stmt| !stmt.contains("super("));
                 // Fix B7: replace any remaining new i32[N] patterns in field assignments
                 let field_assignments: Vec<String> = field_assignments
                     .iter()
@@ -7214,38 +7244,10 @@ impl Translator {
                         }).to_string()
                     })
                     .collect();
-                // Fix B7: replace any remaining new i32[N] patterns in field assignments
-                let field_assignments: Vec<String> = field_assignments
-                    .iter()
-                    .map(|fa| {
-                        let re = regex::Regex::new(r"new\s+(\w+)\[(\d*)\]").unwrap();
-                        re.replace_all(fa, |caps: &regex::Captures| {
-                            let elem_type = &caps[1];
-                            let size = &caps[2];
-                            if size.is_empty() || size == "0" {
-                                format!("Vec::<{}>::new()", elem_type)
-                            } else {
-                                format!("vec![{}; {}]", elem_type, size)
-                            }
-                        }).to_string()
-                    })
-                    .collect();
-                // Fix B7: replace any remaining new i32[N] patterns in field assignments
-                let field_assignments: Vec<String> = field_assignments
-                    .iter()
-                    .map(|fa| {
-                        let re = regex::Regex::new(r"new\s+(\w+)\[(\d*)\]").unwrap();
-                        re.replace_all(fa, |caps: &regex::Captures| {
-                            let elem_type = &caps[1];
-                            let size = &caps[2];
-                            if size.is_empty() || size == "0" {
-                                format!("Vec::<{}>::new()", elem_type)
-                            } else {
-                                format!("vec![{}; {}]", elem_type, size)
-                            }
-                        }).to_string()
-                    })
-                    .collect();
+                let has_other = !other_statements.is_empty();
+                if has_other {
+                    result.push_str("\n        let mut obj = ");
+                }
                 if field_assignments.is_empty() {
                     result.push_str("\n        Self::default()");
                 } else {
@@ -7254,15 +7256,27 @@ impl Translator {
                         field_assignments.join(", ")
                     ));
                 }
+                if has_other {
+                    result.push(';');
+                    for stmt in &other_statements {
+                        let rewritten = stmt.replace("self.", "obj.").replace("this.", "obj.");
+                        result.push_str(&format!("\n        {}", rewritten));
+                    }
+                    result.push_str("\n        obj");
+                }
                 result.push_str("\n    }");
                 continue;
             }
             
             // Add &self parameter for methods (Hust methods are instance methods by default)
-            let params_with_self = if method.params.is_empty() {
+            // Nested methods used to copy method.params verbatim, so `i32 i`
+            // reached rustc as-is; run the same parameter transform as the
+            // top-level path.
+            let rust_params = self.transform_params(&method.params);
+            let params_with_self = if rust_params.is_empty() {
                 "&self".to_string()
             } else {
-                format!("&self, {}", method.params)
+                format!("&self, {}", rust_params)
             };
             
             if method.ret_type == "void" || method.ret_type.is_empty() {
