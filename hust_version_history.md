@@ -16,10 +16,10 @@
 | Component / 部件 | Artifact / 产物 | Current version / 当前版本 | Version source / 版本来源 |
 |------|------|----------|----------|
 | Conductor | `hustc` | `0.1.2+20261128130000` | `Conductor/Cargo.toml` |
-| Rust core / Rust 语言核 | `hust_rust` | `0.3.16+20261204125800` | `Hust-Rust/Cargo.toml` |
-| C core / C 语言核 | `hust_c` | `0.1.3.20261204155000` | `Hust-C/main.c` (`HUST_C_VERSION`) |
-| C# core / C# 语言核 | `hust_csharp` | `0.1.7.20261204163000` | `Hust-CSharp/Hust-CSharp.csproj`, `src/Program.cs` |
-| Go core / Go 语言核 | `hust_go` | `0.1.5.20261204163000` | `Hust-Go/src/main.go` |
+| Rust core / Rust 语言核 | `hust_rust` | `0.3.17+20261204174830` | `Hust-Rust/Cargo.toml` |
+| C core / C 语言核 | `hust_c` | `0.1.4.20261204174830` | `Hust-C/main.c` (`HUST_C_VERSION`) |
+| C# core / C# 语言核 | `hust_csharp` | `0.1.8.20261204174830` | `Hust-CSharp/Hust-CSharp.csproj`, `src/Program.cs` |
+| Go core / Go 语言核 | `hust_go` | `0.1.6.20261204174830` | `Hust-Go/src/main.go` |
 
 The Hust-Docs repository has no independent version number.
 Hust-Docs 文档仓库没有独立版本号。
@@ -142,6 +142,7 @@ Rust 核是历史最长的部件。下表按第 3 位合并同一版本的多次
 | `0.3.14` | 2026-12-04 | `eefcaf8` | F1: fixed-array `Default` boundary 64→32 (33..64 no longer derives).<br>F1：固定数组 `Default` 边界 64→32（33..64 不再走 derive）。 |
 | `0.3.15` | 2026-12-04 | `13ae5fd` | F2: `usize` accepted in a typed `for` header.<br>F2：typed `for` 头接受 `usize`。 |
 | `0.3.16` | 2026-12-04 | `8749c84` | F3: nested-class array fields (Default detection/value, ctor element writes, nested method params).<br>F3：嵌套类数组字段（Default 检测与取值、构造器元素赋值、嵌套方法参数）。 |
+| `0.3.17` | 2026-12-04 | `1ab1b82` | Round release stamp after F1–F3; no behavior change.<br>F1–F3 后的轮次收口版本号；无行为变更。 |
 
 Additional notes / 补充说明：
 
@@ -164,6 +165,7 @@ Additional notes / 补充说明：
 | `0.1.1.20261127084000` | 2026-11-27 | `26f5204` | Third component normalized to start from 1; code stable thereafter at 179/179 + 11 negative.<br>第 3 位统一从 1 起；此后代码保持稳定，179/179 + 11 负向。 |
 | `0.1.2.20261204131000` | 2026-12-04 | `48c6072` | F4: class-typed parameters registered for method calls; class-returning methods emitted; class-typed locals inside method bodies.<br>F4：类类型参数登记以正确改写方法调用；返回类的方法正常生成；方法体内类类型局部声明。 |
 | `0.1.3.20261204155000` | 2026-12-04 | `b36763f` | R3: `.clone()`/`.moveit()` reduce to the value itself (a C struct is already a value).<br>R3：`.clone()`/`.moveit()` 归约为值本身（C 结构体本就是值）。 |
+| `0.1.4.20261204174830` | 2026-12-04 | `1ab1b82` | Round release stamp after F4/R3; no behavior change.<br>F4/R3 后的轮次收口版本号；无行为变更。 |
 
 ## 6. Hust-CSharp (`hust_csharp`) / C# 语言核
 
@@ -178,6 +180,7 @@ Additional notes / 补充说明：
 | `0.1.5.20261204132000` | 2026-12-04 | `3b19760` | F5: `i32[N]` mapped to `int[]` plus `new int[N]`; `public` fields routed through the declaration path; unsupported fixed-size multidimensional arrays report an error.<br>F5：`i32[N]` 映射为 `int[]` 并补 `new int[N]`；`public` 字段回到声明路径；不支持的多维定长数组改为报错。 |
 | `0.1.6.20261204153000` | 2026-12-04 | `e6cd452` | R2: B5 default clone (per-class `Clone()`, copy at init/assign/parameter entry), `.clone()`/`.moveit()`, `usize` rejected with a clear error.<br>R2：B5 默认 clone（每类 `Clone()`，初始化/赋值/参数入口复制）、`.clone()`/`.moveit()`、`usize` 明确报错。 |
 | `0.1.7.20261204163000` | 2026-12-04 | `bdb766a` | R4: copy helper renamed to internal `__HustClone`.<br>R4：复制辅助方法改为内部 `__HustClone`。 |
+| `0.1.8.20261204174830` | 2026-12-04 | `1ab1b82` | Round release stamp after F5/R2/R4; no behavior change.<br>F5/R2/R4 后的轮次收口版本号；无行为变更。 |
 
 ## 7. Hust-Go (`hust_go`) / Go 语言核
 
@@ -190,6 +193,7 @@ Additional notes / 补充说明：
 | `0.1.3.20261129120000` | 2026-11-29 | `7379eaa` | P1: `super(...)`, class-level `const`, `new T[n]`, interface blank-return inference; tests 125 + 30.<br>P1：`super(...)`、类内 `const`、`new T[n]`、接口 blank 返回推导；测试 125 + 30。 |
 | `0.1.4.20261204143000` | 2026-12-04 | `8438979` | R1: B5 default clone (per-class `Clone()`, copy at init/assign/call/push), `.clone()`/`.moveit()`; five alias-dependent tests rewritten.<br>R1：B5 默认 clone（每类 `Clone()`，初始化/赋值/调用/push 复制）、`.clone()`/`.moveit()`；五个依赖别名的用例重写。 |
 | `0.1.5.20261204163000` | 2026-12-04 | `bdb766a` | R4: copy helper renamed to `__hustClone`, out of the class API.<br>R4：复制辅助方法改名 `__hustClone`，移出类 API。 |
+| `0.1.6.20261204174830` | 2026-12-04 | `1ab1b82` | Round release stamp after R1/R4; no behavior change.<br>R1/R4 后的轮次收口版本号；无行为变更。 |
 
 ## 8. Cross-Component Timeline / 跨部件时间线
 
@@ -210,7 +214,7 @@ Additional notes / 补充说明：
 | 2026-11-28 | Four-core integration completed; Rust `0.3.13`, C# `0.1.2`/`0.1.3`, Go `0.1.1`/`0.1.2`.<br>四核集成完成；Rust `0.3.13`、C# `0.1.2`/`0.1.3`、Go `0.1.1`/`0.1.2`。 |
 | 2026-11-29 | Case-sensitive module paths; P1 boundaries closed; C# `0.1.4`, Go `0.1.3`.<br>模块路径大小写敏感；P1 边界收口；C# `0.1.4`、Go `0.1.3`。 |
 | 2026-12-04 | Phoenix trap audit across all four cores; F1–F5 fixed; Rust `0.3.14`–`0.3.16`, C `0.1.2`, C# `0.1.5`.<br>四核复核 Phoenix 陷阱；修复 F1–F5；Rust `0.3.14`–`0.3.16`、C `0.1.2`、C# `0.1.5`。 |
-| 2026-12-04 | Second round: B5 default clone on every core; Go `0.1.4`, C# `0.1.6`, C `0.1.3`; `.clone()`/`.moveit()` on all cores.<br>第二轮：四核落实 B5 默认 clone；Go `0.1.4`、C# `0.1.6`、C `0.1.3`；四核支持 `.clone()`/`.moveit()`。 |
+| 2026-12-04 | Second round: B5 default clone on every core; `.clone()`/`.moveit()` on all cores. Round versions: Rust `0.3.17`, Go `0.1.6`, C# `0.1.8`, C `0.1.4`.<br>第二轮：四核落实 B5 默认 clone；四核支持 `.clone()`/`.moveit()`。收口版本：Rust `0.3.17`、Go `0.1.6`、C# `0.1.8`、C `0.1.4`。 |
 
 ## 9. Maintenance / 维护方法
 
