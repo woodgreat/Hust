@@ -11,7 +11,7 @@ namespace HustCSharp;
 class Program
 {
     private const string CoreName = "csharp";
-    private const string CoreVersion = "0.1.7.20261204163000";
+    private const string CoreVersion = "0.1.8.20261204174830";
     private const int ProtocolVersion = 1;
 
     static int Main(string[] args)
