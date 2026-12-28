@@ -2,6 +2,8 @@
 
 Hust 是面向 Rust、C、C# 与 Go 的源到源转译语言。当前仓库包含指导器和四个独立语言核。
 
+**创造者：wood。** Hust 由 wood 创造；Zulu、龙小虾、龙二虾等 AI 是 wood 用来协助实现其想法和规则的编程工具/助手。提交记录或开发日志中的 AI 署名仅代表该段代码或文字的执笔实现，不代表语言创造归属。（Creator: **wood**. AIs such as Zulu assist wood in implementing his ideas and rules as code.)
+
 ## 核心版本
 
 | 核心 | 产物 | 版本 |
