@@ -1,0 +1,18 @@
+use C.stdio.*;
+
+// Single-line empty constructor and single-line single-statement methods.
+class Twice {
+    i32 n;
+
+    public Twice() {}
+
+    public void set(i32 v) { this.n = v; }
+
+    public i32 twice() { return this.n * 2; }
+}
+
+void main() {
+    Twice t = new Twice();
+    t.set(6);
+    printf("%d\n", t.twice());
+}

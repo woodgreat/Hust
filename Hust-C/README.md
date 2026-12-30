@@ -3,7 +3,7 @@
 The C language core for Hust. Transpiles Hust source code to C and compiles
 with gcc.
 
-**Version:** 0.1.4.20261204174830
+**Version:** 0.1.5.20261230105341
 
 ## Role
 
@@ -80,8 +80,8 @@ Direct core usage (advanced):
 ## Testing
 
 ```bash
-./tests/run_tests.sh            # Full test suite (179 tests, negative 11/11)
-./tests/run_tests.sh negative   # Negative tests only (10 tests)
+./tests/run_tests.sh            # Full test suite (188 tests, negative 11/11)
+./tests/run_tests.sh negative   # Negative tests only (11 tests)
 ```
 
 ## Core Contract

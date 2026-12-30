@@ -1,0 +1,70 @@
+use C.stdio.*;
+
+// C-1 + C-4: String[] field. Elements compare by content, not pointer.
+class Names {
+    String[] names;
+
+    public Names() {
+    }
+
+    public void add(String n) {
+        this.names.push(n);
+    }
+
+    public void addLit() {
+        this.names.push("delta");
+    }
+
+    public i32 find(String k) {
+        for (i32 i = 0; i < (i32)this.names.len(); i++) {
+            if (this.names[i] == k) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public void rename(i32 i, String k) {
+        this.names[i] = k;
+    }
+
+    public void setFirstLit() {
+        this.names[0] = "omega";
+    }
+
+    public bool sameFirst(String k) {
+        return this.names[0] == k;
+    }
+
+    public String firstName() {
+        return this.names[0];
+    }
+}
+
+void main() {
+    Names ns = new Names();
+    String a = "alpha";
+    String b = "beta";
+    String c = "gamma";
+    ns.add(a);
+    ns.add(b);
+    ns.rename(1, c);
+
+    String probe = "gamma";
+    printf("%d %d %d\n", ns.find(probe), ns.find(a), ns.find(b));
+
+    ns.addLit();
+    String d = "delta";
+    printf("%d %d %d\n", ns.find(d), (i32)ns.names.len(), ns.sameFirst(a));
+
+    Names copy = ns;
+    copy.addLit();
+    printf("%d %d\n", (i32)ns.names.len(), (i32)copy.names.len());
+
+    ns.setFirstLit();
+    String o = "omega";
+    bool first = ns.names[0] == o;
+    String fn = ns.firstName();
+    bool fnIsO = fn == o;
+    printf("%d %d %d\n", ns.find(o), first, fnIsO);
+}

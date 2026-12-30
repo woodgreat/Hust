@@ -1,0 +1,79 @@
+use C.stdio.*;
+
+// Pure-Hust key/value map built on parallel dynamic-array fields.
+// Covers C-1 (dynamic array fields), C-2 (method locals), C-3 (this.helper)
+// and C-4 (String comparison by content).
+class StrIntMap {
+    String[] keys;
+    i32[] values;
+
+    public StrIntMap() {
+    }
+
+    public i32 findIdx(String key) {
+        for (i32 i = 0; i < (i32)this.keys.len(); i++) {
+            if (this.keys[i] == key) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public void put(String key, i32 value) {
+        i32 idx = this.findIdx(key);
+        if (idx >= 0) {
+            this.values[idx] = value;
+            return;
+        }
+        this.keys.push(key);
+        this.values.push(value);
+    }
+
+    public i32 getValue(String key) {
+        i32 idx = this.findIdx(key);
+        if (idx < 0) {
+            return -1;
+        }
+        return this.values[idx];
+    }
+
+    public bool containsKey(String key) {
+        return this.findIdx(key) >= 0;
+    }
+
+    public bool remove(String key) {
+        i32 idx = this.findIdx(key);
+        if (idx < 0) {
+            return false;
+        }
+        for (i32 i = idx; i < (i32)this.keys.len() - 1; i++) {
+            this.keys[i] = this.keys[i + 1];
+            this.values[i] = this.values[i + 1];
+        }
+        this.keys.pop();
+        this.values.pop();
+        return true;
+    }
+
+    public i32 size() {
+        return (i32)this.keys.len();
+    }
+}
+
+void main() {
+    StrIntMap m = new StrIntMap();
+    String apple = "apple";
+    String banana = "banana";
+    String date = "date";
+
+    m.put(apple, 1);
+    m.put(banana, 2);
+    m.put(apple, 10);
+
+    printf("%d %d ", m.getValue(apple), m.getValue(banana));
+    printf("%d ", m.containsKey(date));
+    printf("%d ", m.remove(banana));
+    printf("%d ", m.containsKey(banana));
+    printf("%d ", m.getValue(banana));
+    printf("%d\n", m.size());
+}

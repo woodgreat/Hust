@@ -1,0 +1,66 @@
+use C.stdio.*;
+
+// B5 default-copy semantics on the C core: a class value assigned, passed or
+// returned is copied; .clone() asks for a copy explicitly and .moveit() hands
+// the value over without one. Dynamic-array fields travel with the copy.
+class Box {
+    i32 n;
+    i32[] data;
+
+    public Box(i32 v) {
+        this.n = v;
+        this.data.push(v);
+    }
+
+    public void bump() {
+        this.n = this.n + 1;
+    }
+
+    public i32 get() {
+        return this.n;
+    }
+}
+
+void bumpLocal(Box b) {
+    b.bump();
+}
+
+Box makeBox(i32 v) {
+    Box t = new Box(v);
+    return t;
+}
+
+void main() {
+    Box a = new Box(10);
+    Box b = a;
+    b.bump();
+    printf("%d\n", a.get());
+    printf("%d\n", b.get());
+
+    bumpLocal(a);
+    printf("%d\n", a.get());
+
+    Box c = a.clone();
+    c.bump();
+    printf("%d\n", a.get());
+    printf("%d\n", c.get());
+
+    Box d = a.moveit();
+    d.bump();
+    printf("%d\n", d.get());
+
+    Box e = new Box(1);
+    Box f = e;
+    e.data.push(99);
+    printf("%d\n", (i32)e.data.len());
+    printf("%d\n", (i32)f.data.len());
+
+    Box g = new Box(3);
+    Box h = new Box(4);
+    h = g;
+    h.bump();
+    printf("%d %d\n", g.get(), h.get());
+
+    Box r = makeBox(8);
+    printf("%d\n", r.get());
+}

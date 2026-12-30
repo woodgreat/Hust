@@ -1,0 +1,49 @@
+use C.stdio.*;
+
+// C-2 + C-3: locals declared inside methods (and loop bodies) stay locals,
+// and a normal method calling this.helper(...) passes self, not &self.
+class Finder {
+    i32[8] keys;
+    i32 count;
+
+    public Finder() {
+        this.count = 0;
+    }
+
+    public i32 findIdx(i32 k) {
+        for (i32 i = 0; i < this.count; i++) {
+            if (this.keys[i] == k) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    public void put(i32 k) {
+        i32 idx = this.findIdx(k);
+        if (idx >= 0) {
+            return;
+        }
+        i32 pos = this.count;
+        this.keys[pos] = k;
+        this.count = pos + 1;
+    }
+
+    public i32 countInLoop(i32 limit) {
+        i32 total = 0;
+        for (i32 i = 0; i < limit; i++) {
+            i32 inner = i * 2;
+            total = total + inner;
+        }
+        return total;
+    }
+}
+
+void main() {
+    Finder f = new Finder();
+    f.put(5);
+    f.put(7);
+    f.put(5);
+    printf("%d %d %d\n", f.findIdx(5), f.findIdx(7), f.findIdx(9));
+    printf("%d\n", f.countInLoop(4));
+}

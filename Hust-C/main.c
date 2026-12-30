@@ -19,7 +19,7 @@
 #include "include/hust_parser.h"
 #include "include/hust_translator.h"
 
-#define HUST_C_VERSION "0.1.4.20261204174830"
+#define HUST_C_VERSION "0.1.5.20261230105341"
 #define HUST_PATH_MAX 4096
 
 /* Print usage information */

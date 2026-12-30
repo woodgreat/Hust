@@ -17,6 +17,7 @@
 #define HUST_MAX_IFACE_VARS 128
 #define HUST_MAX_ARRAY_RETURNS 32
 #define HUST_MAX_MODULES 64
+#define HUST_MAX_CLASS_FIELDS 64
 
 typedef struct {
     char name[64];
@@ -36,9 +37,19 @@ typedef struct {
 
 typedef struct {
     char name[64];
+    char base_type[32];
+    char dims[64];
+    int dim_count;
+    bool is_dynamic;
+} ClassFieldInfo;
+
+typedef struct {
+    char name[64];
     char parent[64];
     char interface_name[64];
     bool is_enum;
+    int field_count;
+    ClassFieldInfo fields[HUST_MAX_CLASS_FIELDS];
 } ClassInfo;
 
 typedef struct {
@@ -92,6 +103,7 @@ typedef struct {
     ModuleInfo modules[HUST_MAX_MODULES];
     int module_count;
     bool in_match_block;
+    char current_return_deep_class[64];
 } Translator;
 
 /* Function declarations */

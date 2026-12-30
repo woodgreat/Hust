@@ -12,6 +12,19 @@ static void translator_register_string_params(Translator* translator, const char
 static void translator_register_array_params(Translator* translator, const char* params);
 static void translator_register_class_params(Translator* translator, const char* params);
 static bool translator_try_translate_class_decl(Translator* translator, const char* line);
+static bool translator_class_has_deep_fields(Translator* translator, const char* class_name);
+static void translator_emit_class_param_clones(Translator* translator, const char* params);
+static bool translator_is_known_class(Translator* translator, const char* name, size_t len);
+static bool translator_rewrite_class_field_ops(Translator* translator, const char* class_name,
+                                               const char* text, char* out, size_t out_size);
+static bool translator_rewrite_class_string_comparisons(Translator* translator,
+                                                         const char* class_name,
+                                                         const char* text,
+                                                         char* out, size_t out_size);
+static bool translator_rewrite_class_string_assign(Translator* translator,
+                                                   const char* class_name,
+                                                   const char* text,
+                                                   char* out, size_t out_size);
 
 /* Create a new translator */
 Translator* translator_new(ASTNode* ast, FILE* output) {
@@ -33,6 +46,7 @@ Translator* translator_new(ASTNode* ast, FILE* output) {
     translator->array_return_out[0] = '\0';
     translator->module_count = 0;
     translator->in_match_block = false;
+    translator->current_return_deep_class[0] = '\0';
     
     return translator;
 }
@@ -96,6 +110,7 @@ int translator_translate(Translator* translator) {
     fprintf(translator->output, "#include \"hust_vec.h\"\n");
     fprintf(translator->output, "#include \"hust_string.h\"\n");
     fprintf(translator->output, "#define null NULL\n");
+    fprintf(translator->output, "#define HUST_MOVE_VALUE(x) (x)\n");
     fprintf(translator->output, "\n");
     
     /* Translate root node */
@@ -364,6 +379,7 @@ void translator_translate_function(Translator* translator, ASTNode* node) {
     line[sizeof(line) - 1] = '\0';
     
     translator->in_array_return = false;
+    translator->current_return_deep_class[0] = '\0';
     
     /* Check for main function */
     if (translator_is_main_function(line)) {
@@ -443,6 +459,13 @@ void translator_translate_function(Translator* translator, ASTNode* node) {
     
     /* Output function signature */
     translator_output_function_signature(translator, c_return_type, sig.func_name, c_params);
+    if (translator_is_known_class(translator, sig.return_type, strlen(sig.return_type)) &&
+        translator_class_has_deep_fields(translator, sig.return_type)) {
+        strncpy(translator->current_return_deep_class, sig.return_type,
+                sizeof(translator->current_return_deep_class) - 1);
+        translator->current_return_deep_class[sizeof(translator->current_return_deep_class) - 1] = '\0';
+    }
+    translator_emit_class_param_clones(translator, sig.params);
 }
 
 /* Convert Hust C-style type casts such as (i32) to C types. */
@@ -700,12 +723,12 @@ static void translator_register_class(Translator* translator, const char* name,
         }
     }
     if (translator->class_count >= HUST_MAX_CLASSES) return;
-    strncpy(translator->classes[translator->class_count].name, name,
-            sizeof(translator->classes[0].name) - 1);
-    strncpy(translator->classes[translator->class_count].parent, parent ? parent : "",
-            sizeof(translator->classes[0].parent) - 1);
-    translator->classes[translator->class_count].is_enum = false;
-    translator->class_count++;
+    ClassInfo* info = &translator->classes[translator->class_count++];
+    memset(info, 0, sizeof(*info));
+    strncpy(info->name, name, sizeof(info->name) - 1);
+    strncpy(info->parent, parent ? parent : "", sizeof(info->parent) - 1);
+    info->is_enum = false;
+    info->field_count = 0;
 }
 
 static void translator_register_enum(Translator* translator, const char* name) {
@@ -752,6 +775,111 @@ static bool translator_is_known_class(Translator* translator, const char* name, 
         }
     }
     return false;
+}
+
+static ClassInfo* translator_find_class_info(Translator* translator,
+                                             const char* name, size_t len) {
+    if (!translator || !name) return NULL;
+    for (int i = 0; i < translator->class_count; i++) {
+        if (strlen(translator->classes[i].name) == len &&
+            strncmp(translator->classes[i].name, name, len) == 0) {
+            return &translator->classes[i];
+        }
+    }
+    return NULL;
+}
+
+static void translator_add_class_field(Translator* translator, const char* class_name,
+                                       const char* name, const char* base_type,
+                                       const char* dims, int dim_count, bool is_dynamic) {
+    if (!translator || !class_name || !name || !*name) return;
+    ClassInfo* cls = translator_find_class_info(translator, class_name, strlen(class_name));
+    if (!cls || cls->field_count >= HUST_MAX_CLASS_FIELDS) return;
+    ClassFieldInfo* f = &cls->fields[cls->field_count++];
+    memset(f, 0, sizeof(*f));
+    strncpy(f->name, name, sizeof(f->name) - 1);
+    strncpy(f->base_type, base_type ? base_type : "", sizeof(f->base_type) - 1);
+    strncpy(f->dims, dims ? dims : "", sizeof(f->dims) - 1);
+    f->dim_count = dim_count;
+    f->is_dynamic = is_dynamic;
+}
+
+static const ClassFieldInfo* translator_find_class_field(Translator* translator,
+                                                         const char* class_name,
+                                                         const char* field) {
+    if (!translator || !class_name || !field) return NULL;
+    ClassInfo* cls = translator_find_class_info(translator, class_name, strlen(class_name));
+    if (!cls) return NULL;
+    for (int i = 0; i < cls->field_count; i++) {
+        if (strcmp(cls->fields[i].name, field) == 0) return &cls->fields[i];
+    }
+    return NULL;
+}
+
+/* True when a class needs a deep copy: a dynamic-array field, or a parent that
+ * needs one. Scalar fields and String pointers copy by value already. */
+static bool translator_class_has_deep_fields(Translator* translator, const char* class_name) {
+    if (!translator || !class_name || !*class_name) return false;
+    ClassInfo* cls = translator_find_class_info(translator, class_name, strlen(class_name));
+    if (!cls) return false;
+    for (int i = 0; i < cls->field_count; i++) {
+        if (cls->fields[i].is_dynamic) return true;
+    }
+    if (cls->parent[0] && strcmp(cls->parent, class_name) != 0) {
+        return translator_class_has_deep_fields(translator, cls->parent);
+    }
+    return false;
+}
+
+/* All brackets in dims are empty: i32[] / i32[][] rather than i32[4]. */
+static bool translator_dims_all_dynamic(const char* dims, int* count_out) {
+    if (count_out) *count_out = 0;
+    if (!dims || !*dims) return false;
+    int count = 0;
+    const char* p = dims;
+    while (*p) {
+        if (*p != '[') return false;
+        const char* close = strchr(p, ']');
+        if (!close || close != p + 1) return false;
+        count++;
+        p = close + 1;
+    }
+    if (count_out) *count_out = count;
+    return count > 0;
+}
+
+static int translator_count_dims(const char* dims) {
+    if (!dims) return 0;
+    int count = 0;
+    for (const char* p = dims; *p; p++) {
+        if (*p == '[' && strchr(p, ']')) count++;
+    }
+    return count;
+}
+
+/* Net '{' minus '}' on a line, ignoring string/char literals and // comments. */static int translator_line_brace_delta(const char* line) {
+    if (!line) return 0;
+    int delta = 0;
+    bool in_string = false;
+    bool in_char = false;
+    for (const char* p = line; *p; p++) {
+        if (in_string) {
+            if (*p == '\\' && p[1]) { p++; continue; }
+            if (*p == '"') in_string = false;
+            continue;
+        }
+        if (in_char) {
+            if (*p == '\\' && p[1]) { p++; continue; }
+            if (*p == '\'') in_char = false;
+            continue;
+        }
+        if (*p == '"') { in_string = true; continue; }
+        if (*p == '\'') { in_char = true; continue; }
+        if (*p == '/' && p[1] == '/') break;
+        if (*p == '{') delta++;
+        else if (*p == '}') delta--;
+    }
+    return delta;
 }
 
 /* Register class-typed parameters in the object table.
@@ -1406,8 +1534,9 @@ static bool translator_rewrite_object_method_calls(Translator* translator,
                                  strcmp(method, "to_string") == 0);
                 
                 /* B5 explicit forms: .clone() asks for a copy, .moveit() hands
-                 * the value over. A C struct is already a value, so both
-                 * reduce to the expression itself. */
+                 * the value over. For a plain C struct both reduce to the
+                 * expression itself; a class with dynamic-array fields needs
+                 * an explicit deep copy for .clone() and no copy for .moveit(). */
                 if (cls && (strcmp(method, "clone") == 0 || strcmp(method, "moveit") == 0) &&
                     *r == '(') {
                     const char* close = r + 1;
@@ -1417,7 +1546,14 @@ static bool translator_rewrite_object_method_calls(Translator* translator,
                         else if (*close == ')') depth--;
                         close++;
                     }
-                    o += (size_t)snprintf(out + o, out_size - o, "%s", name);
+                    bool deep = translator_class_has_deep_fields(translator, cls);
+                    if (strcmp(method, "clone") == 0 && deep) {
+                        o += (size_t)snprintf(out + o, out_size - o, "%s_clone(%s)", cls, name);
+                    } else if (strcmp(method, "moveit") == 0 && deep) {
+                        o += (size_t)snprintf(out + o, out_size - o, "HUST_MOVE_VALUE(%s)", name);
+                    } else {
+                        o += (size_t)snprintf(out + o, out_size - o, "%s", name);
+                    }
                     changed = true;
                     p = close;
                     continue;
@@ -1746,6 +1882,28 @@ void translator_translate_variable(Translator* translator, ASTNode* node) {
         rest[sizeof(rest) - 1] = '\0';
     }
     
+    /* Rewrite dynamic-array field operations and String field comparisons. */
+    char rewritten_fields[512] = {0};
+    if (translator_rewrite_class_field_ops(translator, NULL, rest, rewritten_fields,
+                                           sizeof(rewritten_fields))) {
+        strncpy(rest, rewritten_fields, sizeof(rest) - 1);
+        rest[sizeof(rest) - 1] = '\0';
+    }
+    char rewritten_class_cmp[512] = {0};
+    if (translator_rewrite_class_string_comparisons(translator, NULL, rest,
+                                                    rewritten_class_cmp,
+                                                    sizeof(rewritten_class_cmp))) {
+        strncpy(rest, rewritten_class_cmp, sizeof(rest) - 1);
+        rest[sizeof(rest) - 1] = '\0';
+    }
+    char rewritten_str_assign[512] = {0};
+    if (translator_rewrite_class_string_assign(translator, NULL, rest,
+                                               rewritten_str_assign,
+                                               sizeof(rewritten_str_assign))) {
+        strncpy(rest, rewritten_str_assign, sizeof(rest) - 1);
+        rest[sizeof(rest) - 1] = '\0';
+    }
+
     /* Rewrite Enum.Member to Enum_Member. */
     char rewritten_enum[512] = {0};
     if (translator_rewrite_enum_members(translator, rest, rewritten_enum,
@@ -3075,6 +3233,402 @@ static void translator_rewrite_type_tokens(const char* line, char* out, size_t o
     out[o] = '\0';
 }
 
+/* Resolve obj.field for a class method body (self) or a known object variable. */
+static const ClassFieldInfo* translator_resolve_object_field(Translator* translator,
+                                                             const char* class_name,
+                                                             const char* obj, size_t obj_len,
+                                                             const char* field) {
+    if (class_name && *class_name && obj_len == 4 && strncmp(obj, "self", 4) == 0) {
+        return translator_find_class_field(translator, class_name, field);
+    }
+    if (!translator || !obj || !field) return NULL;
+    const char* cls = translator_find_object_class(translator, obj, obj_len);
+    if (!cls) return NULL;
+    return translator_find_class_field(translator, cls, field);
+}
+
+/* Lower this.field / obj.field operations to HustVec calls for dynamic-array
+ * fields: .push(...), .pop(), .len() and [i] indexing. */
+static bool translator_rewrite_class_field_ops(Translator* translator,
+                                               const char* class_name,
+                                               const char* text, char* out, size_t out_size) {
+    if (!translator || !text || !out || out_size == 0) return false;
+    size_t o = 0;
+    bool changed = false;
+    const char* p = text;
+    while (*p && o + 1 < out_size) {
+        if (*p == '"') {
+            out[o++] = *p++;
+            while (*p && o + 1 < out_size) {
+                if (*p == '\\' && p[1]) {
+                    out[o++] = *p++;
+                    if (o + 1 < out_size) out[o++] = *p++;
+                } else if (*p == '"') {
+                    out[o++] = *p++;
+                    break;
+                } else {
+                    out[o++] = *p++;
+                }
+            }
+            continue;
+        }
+        if (*p == '/' && p[1] == '/') {
+            while (*p && o + 1 < out_size) out[o++] = *p++;
+            break;
+        }
+        if (isalpha((unsigned char)*p) || *p == '_') {
+            char name[64] = {0};
+            size_t n = 0;
+            while ((isalnum((unsigned char)*p) || *p == '_') && n < sizeof(name) - 1) {
+                name[n++] = *p++;
+            }
+            name[n] = '\0';
+
+            const char* q = p;
+            while (*q == ' ' || *q == '\t') q++;
+            const char* sep = NULL;
+            const char* field_start = NULL;
+            if (q[0] == '-' && q[1] == '>') {
+                sep = "->";
+                field_start = q + 2;
+            } else if (q[0] == '.') {
+                sep = ".";
+                field_start = q + 1;
+            }
+            if (sep && (isalpha((unsigned char)*field_start) || *field_start == '_')) {
+                char field_name[64] = {0};
+                size_t fn = 0;
+                const char* fp = field_start;
+                while ((isalnum((unsigned char)*fp) || *fp == '_') && fn < sizeof(field_name) - 1) {
+                    field_name[fn++] = *fp++;
+                }
+                field_name[fn] = '\0';
+                const ClassFieldInfo* fi = translator_resolve_object_field(
+                    translator, class_name, name, n, field_name);
+                if (fi && fi->is_dynamic) {
+                    char expr[192] = {0};
+                    snprintf(expr, sizeof(expr), "%.*s%s%s", (int)n, name, sep, field_name);
+                    const char* r = fp;
+                    char vec_type[128] = {0};
+                    translator_make_vec_type(fi->base_type, fi->dim_count,
+                                             vec_type, sizeof(vec_type));
+                    if (strncmp(r, ".len", 4) == 0) {
+                        const char* s2 = r + 4;
+                        while (*s2 == ' ' || *s2 == '\t') s2++;
+                        if (s2[0] == '(' && s2[1] == ')') {
+                            o += (size_t)snprintf(out + o, out_size - o,
+                                                  "%s_len(&%s)", vec_type, expr);
+                            p = s2 + 2;
+                            changed = true;
+                            continue;
+                        }
+                    }
+                    if (strncmp(r, ".push(", 6) == 0) {
+                        o += (size_t)snprintf(out + o, out_size - o,
+                                              "%s_push(&%s, ", vec_type, expr);
+                        p = r + 6;
+                        if (strcmp(fi->base_type, "String") == 0 && fi->dim_count == 1) {
+                            const char* a = p;
+                            while (*a == ' ' || *a == '\t') a++;
+                            if (*a == '"') {
+                                while (p < a && o + 1 < out_size) out[o++] = *p++;
+                                const char* es = a + 1;
+                                while (*es && *es != '"') {
+                                    if (*es == '\\' && es[1]) es += 2;
+                                    else es++;
+                                }
+                                if (*es == '"') {
+                                    o += (size_t)snprintf(out + o, out_size - o,
+                                                          "HustString_new(%.*s)",
+                                                          (int)(es - a + 1), a);
+                                    p = es + 1;
+                                }
+                            }
+                        }
+                        changed = true;
+                        continue;
+                    }
+                    if (strncmp(r, ".pop()", 6) == 0) {
+                        o += (size_t)snprintf(out + o, out_size - o,
+                                              "%s_pop(&%s)", vec_type, expr);
+                        p = r + 6;
+                        changed = true;
+                        continue;
+                    }
+                    if (*r == '[') {
+                        o += (size_t)snprintf(out + o, out_size - o, "%s", expr);
+                        const char* b = r;
+                        int level = 0;
+                        while (*b == '[' && level < fi->dim_count && o + 1 < out_size) {
+                            const char* close = strchr(b + 1, ']');
+                            if (!close) break;
+                            o += (size_t)snprintf(out + o, out_size - o,
+                                                  ".data[%.*s]", (int)(close - (b + 1)), b + 1);
+                            b = close + 1;
+                            level++;
+                        }
+                        p = b;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+
+            o += (size_t)snprintf(out + o, out_size - o, "%s", name);
+            continue;
+        }
+        out[o++] = *p++;
+    }
+    out[o] = '\0';
+    return changed;
+}
+
+/* 0 = not a String expression, 1 = String value expression, 2 = string literal. */
+static int translator_string_expr_kind(Translator* translator, const char* class_name,
+                                       const char* text, size_t len) {
+    char buf[256] = {0};
+    while (len > 0 && (*text == ' ' || *text == '\t')) { text++; len--; }
+    while (len > 0 && (text[len - 1] == ' ' || text[len - 1] == '\t')) len--;
+    if (len == 0 || len >= sizeof(buf)) return 0;
+    memcpy(buf, text, len);
+    buf[len] = '\0';
+    if (buf[0] == '"') {
+        return (len >= 2 && buf[len - 1] == '"') ? 2 : 0;
+    }
+
+    const char* p = buf;
+    char base[64] = {0};
+    size_t bn = 0;
+    while ((isalnum((unsigned char)*p) || *p == '_') && bn < sizeof(base) - 1) {
+        base[bn++] = *p++;
+    }
+    base[bn] = '\0';
+    if (bn == 0) return 0;
+    const char* q = p;
+    if (q[0] == '-' && q[1] == '>') q += 2;
+    else if (*q == '.') q += 1;
+    else {
+        return translator_is_string_var(translator, base, bn) ? 1 : 0;
+    }
+    if (!(isalpha((unsigned char)*q) || *q == '_')) {
+        return translator_is_string_var(translator, base, bn) ? 1 : 0;
+    }
+
+    char field[64] = {0};
+    size_t fn = 0;
+    const char* fp = q;
+    while ((isalnum((unsigned char)*fp) || *fp == '_') && fn < sizeof(field) - 1) {
+        field[fn++] = *fp++;
+    }
+    field[fn] = '\0';
+    const ClassFieldInfo* fi = translator_resolve_object_field(translator, class_name,
+                                                               base, bn, field);
+    if (!fi || strcmp(fi->base_type, "String") != 0) return 0;
+    if (fi->dim_count == 0) return (*fp == '\0') ? 1 : 0;
+    if (fi->is_dynamic) return (strncmp(fp, ".data[", 6) == 0) ? 1 : 0;
+    return (*fp == '[') ? 1 : 0;
+}
+
+static const char* translator_operand_start_back(const char* text, const char* end) {
+    const char* s = end;
+    while (s > text && (s[-1] == ' ' || s[-1] == '\t')) s--;
+    if (s > text && s[-1] == '"') {
+        const char* q = s - 2;
+        while (q >= text) {
+            if (*q == '"' && !(q > text && q[-1] == '\\')) return q;
+            q--;
+        }
+        return text;
+    }
+    while (s > text && (isalnum((unsigned char)s[-1]) || s[-1] == '_' ||
+                        s[-1] == '.' || s[-1] == '>' || s[-1] == '-' ||
+                        s[-1] == '[' || s[-1] == ']')) s--;
+    return s;
+}
+
+static const char* translator_operand_end_forward(const char* start) {
+    if (*start == '"') {
+        const char* p = start + 1;
+        while (*p) {
+            if (*p == '\\' && p[1]) p += 2;
+            else if (*p == '"') return p + 1;
+            else p++;
+        }
+        return p;
+    }
+    const char* p = start;
+    while (*p && (isalnum((unsigned char)*p) || *p == '_' || *p == '.' ||
+                  *p == '>' || *p == '-' || *p == '[' || *p == ']')) p++;
+    return p;
+}
+
+/* String equality for class String fields/elements and registered String vars. */
+static bool translator_rewrite_class_string_comparisons(Translator* translator,
+                                                         const char* class_name,
+                                                         const char* text,
+                                                         char* out, size_t out_size) {
+    if (!translator || !text || !out || out_size == 0) return false;
+    size_t o = 0;
+    bool changed = false;
+    const char* seg = text;
+    const char* p = text;
+    while (*p) {
+        if (*p == '"') {
+            p++;
+            while (*p) {
+                if (*p == '\\' && p[1]) p += 2;
+                else if (*p == '"') { p++; break; }
+                else p++;
+            }
+            continue;
+        }
+        bool is_eq = (p[0] == '=' && p[1] == '=');
+        bool is_ne = (p[0] == '!' && p[1] == '=');
+        if (is_eq && p > text && (p[-1] == '<' || p[-1] == '>' ||
+                                  p[-1] == '!' || p[-1] == '=')) is_eq = false;
+        if (!is_eq && !is_ne) { p++; continue; }
+
+        const char* op = p;
+        const char* op_end = p + 2;
+        const char* left_end = op;
+        const char* left_start = translator_operand_start_back(text, left_end);
+        const char* right_start = op_end;
+        while (*right_start == ' ' || *right_start == '\t') right_start++;
+        const char* right_end = translator_operand_end_forward(right_start);
+        if (left_start < seg || right_end <= right_start) { p = op_end; continue; }
+        size_t llen = (size_t)(left_end - left_start);
+        size_t rlen = (size_t)(right_end - right_start);
+
+        int lk = translator_string_expr_kind(translator, class_name, left_start, llen);
+        int rk = translator_string_expr_kind(translator, class_name, right_start, rlen);
+        if ((lk != 1 && lk != 2) || (rk != 1 && rk != 2) || (lk == 2 && rk == 2)) {
+            p = op_end;
+            continue;
+        }
+
+        while (seg < left_start && o + 1 < out_size) out[o++] = *seg++;
+        if (lk == 1 && rk == 2) {
+            o += (size_t)snprintf(out + o, out_size - o,
+                                  "%sHustString_equals_cstr(%.*s, %.*s)",
+                                  is_ne ? "!" : "", (int)llen, left_start, (int)rlen, right_start);
+        } else if (lk == 2 && rk == 1) {
+            o += (size_t)snprintf(out + o, out_size - o,
+                                  "%sHustString_equals_cstr(%.*s, %.*s)",
+                                  is_ne ? "!" : "", (int)rlen, right_start, (int)llen, left_start);
+        } else {
+            o += (size_t)snprintf(out + o, out_size - o,
+                                  "%sHustString_equals(%.*s, %.*s)",
+                                  is_ne ? "!" : "", (int)llen, left_start, (int)rlen, right_start);
+        }
+        seg = right_end;
+        p = right_end;
+        changed = true;
+    }
+    if (changed) {
+        while (*seg && o + 1 < out_size) out[o++] = *seg++;
+        out[o] = '\0';
+        return true;
+    }
+    out[o] = '\0';
+    return false;
+}
+
+/* Wrap a string literal assigned to a String field/variable: s = "x" -> HustString_new("x"). */
+static bool translator_rewrite_class_string_assign(Translator* translator,
+                                                   const char* class_name,
+                                                   const char* text,
+                                                   char* out, size_t out_size) {
+    if (!translator || !text || !out || out_size == 0) return false;
+    size_t o = 0;
+    bool changed = false;
+    const char* seg = text;
+    const char* p = text;
+    while (*p) {
+        if (*p == '"') {
+            p++;
+            while (*p) {
+                if (*p == '\\' && p[1]) p += 2;
+                else if (*p == '"') { p++; break; }
+                else p++;
+            }
+            continue;
+        }
+        if (*p != '=' || p[1] == '=' ||
+            (p > text && (p[-1] == '=' || p[-1] == '!' || p[-1] == '<' || p[-1] == '>'))) {
+            p++;
+            continue;
+        }
+        const char* left_start = translator_operand_start_back(text, p);
+        const char* right_start = p + 1;
+        while (*right_start == ' ' || *right_start == '\t') right_start++;
+        if (*right_start != '"') { p++; continue; }
+        const char* right_end = translator_operand_end_forward(right_start);
+        size_t llen = (size_t)(p - left_start);
+        int lk = translator_string_expr_kind(translator, class_name, left_start, llen);
+        if (lk != 1 || left_start < seg) { p++; continue; }
+        while (seg < right_start && o + 1 < out_size) out[o++] = *seg++;
+        o += (size_t)snprintf(out + o, out_size - o, "HustString_new(%.*s)",
+                              (int)(right_end - right_start), right_start);
+        seg = right_end;
+        p = right_end;
+        changed = true;
+    }
+    if (changed) {
+        while (*seg && o + 1 < out_size) out[o++] = *seg++;
+        out[o] = '\0';
+        return true;
+    }
+    out[o] = '\0';
+    return false;
+}
+
+/* Expressions that already carry their own ownership and must not be cloned. */
+static bool translator_expr_is_no_clone(const char* expr, const char* cls) {
+    if (!expr) return true;
+    while (*expr == ' ' || *expr == '\t') expr++;
+    if (strncmp(expr, "new ", 4) == 0) return true;
+    if (strncmp(expr, "null", 4) == 0 &&
+        (expr[4] == '\0' || expr[4] == ';' || isspace((unsigned char)expr[4]))) return true;
+    if (strncmp(expr, "HUST_MOVE_VALUE(", 16) == 0) return true;
+    if (cls && *cls) {
+        char pfx[128] = {0};
+        snprintf(pfx, sizeof(pfx), "%s_clone(", cls);
+        if (strncmp(expr, pfx, strlen(pfx)) == 0) return true;
+        snprintf(pfx, sizeof(pfx), "%s_new(", cls);
+        if (strncmp(expr, pfx, strlen(pfx)) == 0) return true;
+    }
+    return false;
+}
+
+/* `b = a;` for a class with deep fields becomes `b = Type_clone(a);`. */
+static bool translator_try_translate_deep_class_assign(Translator* translator, const char* line) {
+    if (!translator || !line) return false;
+    const char* p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    char lhs[64] = {0};
+    size_t n = 0;
+    while ((isalnum((unsigned char)*p) || *p == '_') && n < sizeof(lhs) - 1) lhs[n++] = *p++;
+    lhs[n] = '\0';
+    if (!lhs[0]) return false;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p != '=' || p[1] == '=') return false;
+    const char* cls = translator_find_object_class(translator, lhs, n);
+    if (!cls || !translator_class_has_deep_fields(translator, cls)) return false;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    char val[256] = {0};
+    strncpy(val, p, sizeof(val) - 1);
+    size_t vlen = strlen(val);
+    while (vlen > 0 && (val[vlen - 1] == ';' || val[vlen - 1] == ' ' || val[vlen - 1] == '\t')) {
+        val[--vlen] = '\0';
+    }
+    if (vlen == 0) return false;
+    if (translator_expr_is_no_clone(val, cls)) return false;
+    translator_write_indent(translator);
+    fprintf(translator->output, "%s = %s_clone(%s);\n", lhs, cls, val);
+    return true;
+}
+
 /* Rewrite this.field / this.method(...) inside a class body line. */
 static void translator_rewrite_this_line(const char* line, bool is_ctor,
                                          const char* class_name,
@@ -3120,12 +3674,16 @@ static void translator_rewrite_this_line(const char* line, bool is_ctor,
                     close++;
                 }
                 size_t args_len = (size_t)((close - 1) - (q + 1));
+                /* A constructor's `self` is a value; a method's `self` is
+                 * already a pointer. Taking &self in a normal method passed
+                 * Class** and read the wrong object at run time. */
+                const char* self_arg = is_ctor ? "&self" : "self";
                 if (args_len > 0) {
-                    o += (size_t)snprintf(out + o, out_size - o, "%s_%s(&self, %.*s)",
-                                          class_name, member, (int)args_len, q + 1);
+                    o += (size_t)snprintf(out + o, out_size - o, "%s_%s(%s, %.*s)",
+                                          class_name, member, self_arg, (int)args_len, q + 1);
                 } else {
-                    o += (size_t)snprintf(out + o, out_size - o, "%s_%s(&self)",
-                                          class_name, member);
+                    o += (size_t)snprintf(out + o, out_size - o, "%s_%s(%s)",
+                                          class_name, member, self_arg);
                 }
                 p = close;
             } else {
@@ -3145,11 +3703,151 @@ static void translator_rewrite_this_line(const char* line, bool is_ctor,
     out[out_size - 1] = '\0';
 }
 
+/* String local declaration inside a class method body. */
+static bool translator_try_emit_class_string_decl(Translator* translator, const char* line,
+                                                  bool is_ctor, const char* class_name) {
+    const char* p = line;
+    while (*p == ' ' || *p == '\t') p++;
+    if (strncmp(p, "String ", 7) != 0) return false;
+    p += 7;
+    while (*p == ' ' || *p == '\t') p++;
+    if (*p == '[') return false;
+    char name[64] = {0};
+    size_t n = 0;
+    while ((isalnum((unsigned char)*p) || *p == '_') && n < sizeof(name) - 1) name[n++] = *p++;
+    name[n] = '\0';
+    if (!name[0]) return false;
+    while (*p == ' ' || *p == '\t') p++;
+    translator_register_string(translator, name);
+    if (*p == '\0' || *p == ';') {
+        translator_write_indent(translator);
+        fprintf(translator->output, "HustString* %s = NULL;\n", name);
+        return true;
+    }
+    if (*p != '=') return false;
+    p++;
+    while (*p == ' ' || *p == '\t') p++;
+    char val[1024] = {0};
+    strncpy(val, p, sizeof(val) - 1);
+    size_t vlen = strlen(val);
+    while (vlen > 0 && (val[vlen - 1] == ';' || val[vlen - 1] == ' ' || val[vlen - 1] == '\t')) {
+        val[--vlen] = '\0';
+    }
+    char rew[1024] = {0};
+    translator_rewrite_this_line(val, is_ctor, class_name, rew, sizeof(rew));
+    char tmp[1024] = {0};
+    if (translator_rewrite_object_method_calls(translator, rew, tmp, sizeof(tmp))) {
+        strncpy(rew, tmp, sizeof(rew) - 1);
+    }
+    if (translator_rewrite_class_field_ops(translator, class_name, rew, tmp, sizeof(tmp))) {
+        strncpy(rew, tmp, sizeof(rew) - 1);
+    }
+    if (translator_rewrite_class_string_comparisons(translator, class_name, rew, tmp, sizeof(tmp))) {
+        strncpy(rew, tmp, sizeof(rew) - 1);
+    }
+    translator_write_indent(translator);
+    if (rew[0] == '"') {
+        fprintf(translator->output, "HustString* %s = HustString_new(%s);\n", name, rew);
+    } else {
+        fprintf(translator->output, "HustString* %s = %s;\n", name, rew);
+    }
+    return true;
+}
+
+/* A class-typed parameter is a C struct value; clone it at entry so the
+ * callee owns its dynamic-array fields and cannot alias the caller's. */
+static void translator_emit_class_param_clones(Translator* translator, const char* params) {
+    if (!translator || !params || !*params) return;
+    const char* p = params;
+    while (*p) {
+        const char* comma = strchr(p, ',');
+        size_t len = comma ? (size_t)(comma - p) : strlen(p);
+        char token[160] = {0};
+        if (len >= sizeof(token)) len = sizeof(token) - 1;
+        memcpy(token, p, len);
+        token[len] = '\0';
+        char* s = token;
+        while (*s == ' ' || *s == '\t') s++;
+        char* typ = s;
+        while (*typ && *typ != ' ' && *typ != '\t' && *typ != '[') typ++;
+        size_t type_len = (size_t)(typ - s);
+        bool is_array_param = (*typ == '[');
+        if (type_len > 0 && type_len < 64) {
+            char tbuf[64] = {0};
+            memcpy(tbuf, s, type_len);
+            tbuf[type_len] = '\0';
+            while (*typ == ' ' || *typ == '\t') typ++;
+            char* name = typ;
+            while (*name && *name != ' ' && *name != '\t' && *name != ',') name++;
+            *name = '\0';
+            if (!is_array_param && typ[0] &&
+                translator_is_known_class(translator, tbuf, type_len) &&
+                translator_class_has_deep_fields(translator, tbuf)) {
+                translator_write_indent(translator);
+                fprintf(translator->output, "%s = %s_clone(%s);\n", typ, tbuf, typ);
+            }
+        }
+        if (!comma) break;
+        p = comma + 1;
+    }
+}
+
+/* Zero-initialised HustVec is a valid empty vector, but initialise explicitly
+ * so class fields match local dynamic arrays. */
+static void translator_emit_class_field_inits(Translator* translator, const char* class_name) {
+    if (!translator || !class_name) return;
+    ClassInfo* cls = translator_find_class_info(translator, class_name, strlen(class_name));
+    if (!cls) return;
+    for (int i = 0; i < cls->field_count; i++) {
+        ClassFieldInfo* f = &cls->fields[i];
+        if (!f->is_dynamic) continue;
+        char vec_type[128] = {0};
+        translator_make_vec_type(f->base_type, f->dim_count, vec_type, sizeof(vec_type));
+        translator_write_indent(translator);
+        fprintf(translator->output, "self.%s = %s_new();\n", f->name, vec_type);
+    }
+}
+
+/* Deep copy helper for classes with dynamic-array fields (B5). */
+static void translator_emit_class_clone(Translator* translator, const char* class_name) {
+    if (!translator || !class_name) return;
+    if (!translator_class_has_deep_fields(translator, class_name)) return;
+    ClassInfo* cls = translator_find_class_info(translator, class_name, strlen(class_name));
+    if (!cls) return;
+    fprintf(translator->output, "static inline %s %s_clone(%s src) {\n",
+            class_name, class_name, class_name);
+    translator->indent_level++;
+    translator_write_indent(translator);
+    fprintf(translator->output, "%s dst = src;\n", class_name);
+    if (cls->parent[0] && translator_class_has_deep_fields(translator, cls->parent)) {
+        translator_write_indent(translator);
+        fprintf(translator->output, "dst.%s = %s_clone(src.%s);\n",
+                cls->parent, cls->parent, cls->parent);
+    }
+    for (int i = 0; i < cls->field_count; i++) {
+        ClassFieldInfo* f = &cls->fields[i];
+        if (!f->is_dynamic) continue;
+        char vec_type[128] = {0};
+        translator_make_vec_type(f->base_type, f->dim_count, vec_type, sizeof(vec_type));
+        translator_write_indent(translator);
+        fprintf(translator->output, "dst.%s = %s_clone(&src.%s);\n",
+                f->name, vec_type, f->name);
+    }
+    translator_write_indent(translator);
+    fprintf(translator->output, "return dst;\n");
+    translator->indent_level--;
+    fprintf(translator->output, "}\n\n");
+}
+
 /* Emit class method/constructor body lines with indentation. */
 static void translator_emit_class_body(Translator* translator, const char* body,
                                        bool is_ctor, const char* class_name,
-                                       const char* parent_class) {
+                                       const char* parent_class, const char* return_type) {
     if (!translator || !body) return;
+    bool return_deep = return_type && *return_type &&
+        translator_is_known_class(translator, return_type, strlen(return_type)) &&
+        translator_class_has_deep_fields(translator, return_type);
+    bool return_string = return_type && strcmp(return_type, "String") == 0;
     char* copy = strdup(body);
     if (!copy) return;
     
@@ -3200,6 +3898,11 @@ static void translator_emit_class_body(Translator* translator, const char* body,
             continue;
         }
         
+        if (translator_try_emit_class_string_decl(translator, s, is_ctor, class_name)) {
+            line = strtok_r(NULL, "\n", &saveptr);
+            continue;
+        }
+
         /* Class-typed local declaration inside a method body:
          * `Board b = new Board();` must become `Board b = Board_new();`.
          * The top-level path already does this; method bodies did not, so a
@@ -3217,6 +3920,46 @@ static void translator_emit_class_body(Translator* translator, const char* body,
         char rewritten[2048] = {0};
         translator_rewrite_this_line(s, is_ctor, class_name, rewritten, sizeof(rewritten));
         
+        char tmp[2048] = {0};
+        if (translator_rewrite_object_method_calls(translator, rewritten, tmp, sizeof(tmp))) {
+            strncpy(rewritten, tmp, sizeof(rewritten) - 1);
+            rewritten[sizeof(rewritten) - 1] = '\0';
+        }
+        if (translator_rewrite_class_field_ops(translator, class_name, rewritten, tmp, sizeof(tmp))) {
+            strncpy(rewritten, tmp, sizeof(rewritten) - 1);
+            rewritten[sizeof(rewritten) - 1] = '\0';
+        }
+        if (translator_rewrite_string_comparisons(translator, rewritten, tmp, sizeof(tmp))) {
+            strncpy(rewritten, tmp, sizeof(rewritten) - 1);
+            rewritten[sizeof(rewritten) - 1] = '\0';
+        }
+        if (translator_rewrite_class_string_comparisons(translator, class_name, rewritten, tmp, sizeof(tmp))) {
+            strncpy(rewritten, tmp, sizeof(rewritten) - 1);
+            rewritten[sizeof(rewritten) - 1] = '\0';
+        }
+        if (translator_rewrite_class_string_assign(translator, class_name, rewritten, tmp, sizeof(tmp))) {
+            strncpy(rewritten, tmp, sizeof(rewritten) - 1);
+            rewritten[sizeof(rewritten) - 1] = '\0';
+        }
+
+        if (strncmp(rewritten, "return", 6) == 0 &&
+            (rewritten[6] == '\0' || rewritten[6] == ' ' || rewritten[6] == '\t')) {
+            const char* rexpr = rewritten + 6;
+            while (*rexpr == ' ' || *rexpr == '\t') rexpr++;
+            char val[1024] = {0};
+            strncpy(val, rexpr, sizeof(val) - 1);
+            size_t vlen = strlen(val);
+            while (vlen > 0 && (val[vlen - 1] == ';' || val[vlen - 1] == ' ' ||
+                                val[vlen - 1] == '\t')) {
+                val[--vlen] = '\0';
+            }
+            if (return_deep && vlen > 0 && !translator_expr_is_no_clone(val, return_type)) {
+                snprintf(rewritten, sizeof(rewritten), "return %s_clone(%s);", return_type, val);
+            } else if (return_string && val[0] == '"') {
+                snprintf(rewritten, sizeof(rewritten), "return HustString_new(%s);", val);
+            }
+        }
+
         translator_write_indent(translator);
         fprintf(translator->output, "%s\n", rewritten);
         if (strlen(rewritten) > 0 && rewritten[strlen(rewritten) - 1] == '{') {
@@ -3282,8 +4025,10 @@ static void translator_emit_class_method(Translator* translator, const char* sig
             fprintf(translator->output, "self.vtable = &%s_%s_vtable;\n",
                     class_name, interface_name);
         }
+        translator_emit_class_field_inits(translator, class_name);
+        translator_emit_class_param_clones(translator, params);
         
-        translator_emit_class_body(translator, body, true, class_name, parent_class);
+        translator_emit_class_body(translator, body, true, class_name, parent_class, "");
         
         translator_write_indent(translator);
         fprintf(translator->output, "return self;\n");
@@ -3319,7 +4064,8 @@ static void translator_emit_class_method(Translator* translator, const char* sig
     }
     translator->indent_level++;
     
-    translator_emit_class_body(translator, body, false, class_name, parent_class);
+    translator_emit_class_param_clones(translator, params);
+    translator_emit_class_body(translator, body, false, class_name, parent_class, ret_type);
     
     translator->indent_level--;
     translator_write_indent(translator);
@@ -3458,11 +4204,14 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
         char* saveptr = NULL;
         char* body_line = strtok_r(body, "\n", &saveptr);
         bool first_line = true;
+        int class_depth = 0;
         
         while (body_line) {
+            int brace_delta = translator_line_brace_delta(body_line);
             /* Skip first line (class declaration) */
             if (first_line) {
                 first_line = false;
+                class_depth += brace_delta;
                 body_line = strtok_r(NULL, "\n", &saveptr);
                 continue;
             }
@@ -3472,12 +4221,16 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
             while (*trimmed == ' ' || *trimmed == '\t') trimmed++;
             
             if (*trimmed == '\0' || *trimmed == '}') {
+                class_depth += brace_delta;
                 body_line = strtok_r(NULL, "\n", &saveptr);
                 continue;
             }
             
-            /* Check if it's a field declaration (not a method) */
-            if (translator_is_field_declaration(trimmed) && 
+            /* Check if it's a field declaration (not a method). Only lines at
+             * the class-body top level are fields; locals inside a method or
+             * a loop body live at depth >= 2 and used to leak into the struct. */
+            if (class_depth == 1 &&
+                translator_is_field_declaration(trimmed) &&
                 !translator_is_method_definition(translator, trimmed)) {
                 /* Parse field: type name; or type name = value; */
                 /* Also handle array: type[dims] name; */
@@ -3534,18 +4287,30 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
                 field_name[k] = '\0';
                 
                 /* Output: type name[dims] rest; */
-                fprintf(translator->output, "%s %s%s", c_type, field_name, field_dims);
-                
-                /* Add rest after field name (initialization, etc.) */
-                const char* after_name = field_rest + k;
-                fprintf(translator->output, "%s", after_name);
-                
-                if (!strchr(after_name, ';')) {
-                    fprintf(translator->output, ";");
+                int dyn_dims = 0;
+                bool field_dynamic = translator_dims_all_dynamic(field_dims, &dyn_dims);
+                int total_dims = translator_count_dims(field_dims);
+                translator_add_class_field(translator, class_name, field_name, field_type,
+                                           field_dims, total_dims, field_dynamic);
+                if (field_dynamic) {
+                    char vec_type[128] = {0};
+                    translator_make_vec_type(field_type, dyn_dims, vec_type, sizeof(vec_type));
+                    fprintf(translator->output, "%s %s;\n", vec_type, field_name);
+                } else {
+                    fprintf(translator->output, "%s %s%s", c_type, field_name, field_dims);
+
+                    /* Add rest after field name (initialization, etc.) */
+                    const char* after_name = field_rest + k;
+                    fprintf(translator->output, "%s", after_name);
+
+                    if (!strchr(after_name, ';')) {
+                        fprintf(translator->output, ";");
+                    }
+                    fprintf(translator->output, "\n");
                 }
-                fprintf(translator->output, "\n");
             }
             
+            class_depth += brace_delta;
             body_line = strtok_r(NULL, "\n", &saveptr);
         }
         
@@ -3557,6 +4322,7 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
     translator_write_indent(translator);
     fprintf(translator->output, "} %s;\n", class_name);
     fprintf(translator->output, "HUST_VEC_DECLARE(%s, %s)\n", class_name, class_name);
+    translator_emit_class_clone(translator, class_name);
     if (strlen(interface_name) > 0) {
         fprintf(translator->output, "static %sVTable %s_%s_vtable;\n",
                 interface_name, class_name, interface_name);
@@ -3585,7 +4351,7 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
             
             char sig[256] = {0};
             strncpy(sig, trimmed, sizeof(sig) - 1);
-            char* br = strrchr(sig, '{');
+            char* br = strchr(sig, '{');
             if (br) *br = '\0';
             char* se = sig + strlen(sig);
             while (se > sig && (se[-1] == ' ' || se[-1] == '\t')) *--se = '\0';
@@ -3609,9 +4375,55 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
             }
             
             char method_body[4096] = {0};
-            int depth = strchr(trimmed, '{') ? 1 : 0;
+            int depth = 0;
             int j = i + 1;
-            if (depth == 0) {
+            const char* open_brace = strchr(trimmed, '{');
+            if (open_brace) {
+                const char* inline_close = NULL;
+                int d = 0;
+                for (const char* c = open_brace; *c; c++) {
+                    if (*c == '{') d++;
+                    else if (*c == '}') {
+                        d--;
+                        if (d == 0) { inline_close = c; break; }
+                    }
+                }
+                if (inline_close) {
+                    /* Single-line body: `public T f(...) { stmt; }` or `{}`.
+                     * The closing brace used to be missed, so the parser ate
+                     * every following method into this body. */
+                    size_t blen = (size_t)(inline_close - (open_brace + 1));
+                    if (blen > 0) {
+                        char inline_body[1024] = {0};
+                        size_t clen = blen < sizeof(inline_body) - 1 ? blen : sizeof(inline_body) - 1;
+                        memcpy(inline_body, open_brace + 1, clen);
+                        char* ib = inline_body;
+                        while (*ib == ' ' || *ib == '\t') ib++;
+                        char* ibe = ib + strlen(ib);
+                        while (ibe > ib && (ibe[-1] == ' ' || ibe[-1] == '\t')) *--ibe = '\0';
+                        if (*ib) {
+                            strncat(method_body, ib, sizeof(method_body) - strlen(method_body) - 2);
+                            strncat(method_body, "\n", sizeof(method_body) - strlen(method_body) - 1);
+                        }
+                    }
+                    j = i;
+                } else {
+                    /* Multi-line body; text after '{' on the signature line is
+                     * the first body line if it is not empty. */
+                    const char* tail = open_brace + 1;
+                    char tail_buf[1024] = {0};
+                    strncpy(tail_buf, tail, sizeof(tail_buf) - 1);
+                    char* tb = tail_buf;
+                    while (*tb == ' ' || *tb == '\t') tb++;
+                    char* tbe = tb + strlen(tb);
+                    while (tbe > tb && (tbe[-1] == ' ' || tbe[-1] == '\t')) *--tbe = '\0';
+                    if (*tb) {
+                        strncat(method_body, tb, sizeof(method_body) - strlen(method_body) - 2);
+                        strncat(method_body, "\n", sizeof(method_body) - strlen(method_body) - 1);
+                    }
+                    depth = 1;
+                }
+            } else {
                 while (j < line_count && !strchr(lines[j], '{')) j++;
                 if (j < line_count) {
                     depth = 1;
@@ -3622,10 +4434,7 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
             for (; j < line_count && depth > 0; j++) {
                 char* l = lines[j];
                 while (*l == ' ' || *l == '\t') l++;
-                for (const char* c = l; *c; c++) {
-                    if (*c == '{') depth++;
-                    else if (*c == '}') depth--;
-                }
+                depth += translator_line_brace_delta(l);
                 if (depth == 0) break;
                 strncat(method_body, l, sizeof(method_body) - strlen(method_body) - 2);
                 strncat(method_body, "\n", sizeof(method_body) - strlen(method_body) - 1);
@@ -3704,6 +4513,7 @@ void translator_translate_class(Translator* translator, ASTNode* node) {
                 fprintf(translator->output, "self.vtable = &%s_%s_vtable;\n",
                         class_name, interface_name);
             }
+            translator_emit_class_field_inits(translator, class_name);
             translator_write_indent(translator);
             fprintf(translator->output, "return self;\n");
             translator->indent_level--;
@@ -4187,6 +4997,16 @@ static void translator_translate_array_push(Translator* translator, const char* 
         strncpy(elem_value, val_trim, sizeof(elem_value) - 1);
     }
     
+    if (resolved &&
+        translator_is_known_class(translator, info->elem_type, strlen(info->elem_type)) &&
+        translator_class_has_deep_fields(translator, info->elem_type) &&
+        !translator_expr_is_no_clone(elem_value, info->elem_type)) {
+        char wrapped[320] = {0};
+        snprintf(wrapped, sizeof(wrapped), "%s_clone(%s)", info->elem_type, elem_value);
+        strncpy(elem_value, wrapped, sizeof(elem_value) - 1);
+        elem_value[sizeof(elem_value) - 1] = '\0';
+    }
+
     translator_write_indent(translator);
     fprintf(translator->output, "%s_push(&%s, %s);\n",
             vec_type, obj, elem_value);
@@ -5325,6 +6145,14 @@ static bool translator_try_translate_class_decl(Translator* translator, const ch
         final_expr[sizeof(final_expr) - 1] = '\0';
     }
     
+    if (translator_class_has_deep_fields(translator, cls) &&
+        !translator_expr_is_no_clone(final_expr, cls)) {
+        char wrapped[512] = {0};
+        snprintf(wrapped, sizeof(wrapped), "%s_clone(%s)", cls, final_expr);
+        strncpy(final_expr, wrapped, sizeof(final_expr) - 1);
+        final_expr[sizeof(final_expr) - 1] = '\0';
+    }
+
     translator_write_indent(translator);
     fprintf(translator->output, "%s %s = %s;\n", cls, var, final_expr);
     translator_register_object(translator, var, cls);
@@ -5752,6 +6580,20 @@ void translator_translate_statement(Translator* translator, ASTNode* node) {
         return;
     }
     
+    /* A String declaration whose initializer has a method call is classified
+     * as a statement, not a variable declaration. Register the name so later
+     * `s == other` comparisons still use HustString_equals. */
+    if (strncmp(line, "String ", 7) == 0) {
+        const char* pn = line + 7;
+        while (*pn == ' ' || *pn == '\t') pn++;
+        char sname[64] = {0};
+        size_t sn = 0;
+        while ((isalnum((unsigned char)*pn) || *pn == '_') && sn < sizeof(sname) - 1) {
+            sname[sn++] = *pn++;
+        }
+        if (sn > 0) translator_register_string(translator, sname);
+    }
+
     /* pass is a no-op statement. */
     if (strncmp(line, "pass", 4) == 0 &&
         (line[4] == '\0' || line[4] == ';' || line[4] == ' ' || line[4] == '\t')) {
@@ -5799,6 +6641,26 @@ void translator_translate_statement(Translator* translator, ASTNode* node) {
         strncpy(stmt_buf, rewritten_obj, sizeof(stmt_buf) - 1);
     }
     
+    char rewritten_fields[2048] = {0};
+    if (translator_rewrite_class_field_ops(translator, NULL, stmt_buf, rewritten_fields,
+                                           sizeof(rewritten_fields))) {
+        strncpy(stmt_buf, rewritten_fields, sizeof(stmt_buf) - 1);
+    }
+
+    char rewritten_class_cmp[2048] = {0};
+    if (translator_rewrite_class_string_comparisons(translator, NULL, stmt_buf,
+                                                    rewritten_class_cmp,
+                                                    sizeof(rewritten_class_cmp))) {
+        strncpy(stmt_buf, rewritten_class_cmp, sizeof(stmt_buf) - 1);
+    }
+
+    char rewritten_str_assign[2048] = {0};
+    if (translator_rewrite_class_string_assign(translator, NULL, stmt_buf,
+                                               rewritten_str_assign,
+                                               sizeof(rewritten_str_assign))) {
+        strncpy(stmt_buf, rewritten_str_assign, sizeof(stmt_buf) - 1);
+    }
+
     char rewritten_enum[2048] = {0};
     if (translator_rewrite_enum_members(translator, stmt_buf, rewritten_enum,
                                         sizeof(rewritten_enum))) {
@@ -5840,6 +6702,24 @@ void translator_translate_statement(Translator* translator, ASTNode* node) {
     if (translator_try_translate_interface_decl(translator, line)) return;
     if (translator_try_translate_interface_assign(translator, line)) return;
     if (translator_try_translate_class_decl(translator, line)) return;    
+    if (translator_try_translate_deep_class_assign(translator, line)) return;
+    if (strncmp(line, "return", 6) == 0 && translator->current_return_deep_class[0] != '\0') {
+        const char* rexpr = line + 6;
+        while (*rexpr == ' ' || *rexpr == '\t') rexpr++;
+        char value[1024] = {0};
+        strncpy(value, rexpr, sizeof(value) - 1);
+        size_t vlen = strlen(value);
+        while (vlen > 0 && (value[vlen - 1] == ';' || value[vlen - 1] == ' ' ||
+                            value[vlen - 1] == '\t')) {
+            value[--vlen] = '\0';
+        }
+        if (vlen > 0 && !translator_expr_is_no_clone(value, translator->current_return_deep_class)) {
+            translator_write_indent(translator);
+            fprintf(translator->output, "return %s_clone(%s);\n",
+                    translator->current_return_deep_class, value);
+            return;
+        }
+    }
     char rewritten_ifnew[2048] = {0};
     if (translator_rewrite_interface_new(translator, stmt_buf, rewritten_ifnew,
                                          sizeof(rewritten_ifnew))) {

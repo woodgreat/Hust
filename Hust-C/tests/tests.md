@@ -77,7 +77,7 @@ tests/
 
 ---
 
-## 4. 用例清单（当前 182）
+## 4. 用例清单（当前 188）
 
 ### M1：可编译基线（80）
 
@@ -99,11 +99,11 @@ tests/
 | `m2/arrays` | 23 | 静态 1D/2D/3D/N-D、`{0}`、无初始化、动态 1D push/pop/len/index、动态 2D/3D push([])、切片、数组参数/返回/字段、replaceit、const 维度 |
 | `m2/strings` | 10 | 字面量、拼接、比较、len、方法、自动转换、参数、返回、对象数组、空串 |
 
-### M3：面向对象（32）
+### M3：面向对象（38）
 
 | 目录 | 数量 | 内容 |
 |------|------|------|
-| `m3/classes` | 19 | 最简类、字段、方法、显式/隐式构造、构造语句、可见性、嵌套类、类返回、对象数组、clone/moveit、readonly、静态工厂；2026-12-04 新增类参数方法调用、返回类的方法、clone 值语义 |
+| `m3/classes` | 25 | 最简类、字段、方法、显式/隐式构造、构造语句、可见性、嵌套类、类返回、对象数组、clone/moveit、readonly、静态工厂；2026-12-04 新增类参数方法调用、返回类的方法、clone 值语义；2026-12-30 新增字段动态数组、String[] 字段与内容比较、类方法局部变量/this 调用回归、纯 Hust 键值对、B5 深复制、单行构造/方法 |
 | `m3/inheritance` | 5 | 单层、多级、super()、父类字段/方法、上转型 |
 | `m3/interfaces` | 8 | 形状接口、无类型参数、多实现、接口变量、动态分发、参数/返回、多态容器 |
 
@@ -122,9 +122,9 @@ tests/
 
 ### 合计
 
-80 + 33 + 32 + 29 + 8 = **182**（含 11 个负向）。
+80 + 33 + 38 + 29 + 8 = **188**（含 11 个负向）。
 
-当前基线（2026-12-04）：`Total 182 / Passed 182 / Failed 0 / Negative 11/11`。
+当前基线（2026-12-30）：`Total 188 / Passed 188 / Failed 0 / Negative 11/11`。
 
 ---
 
@@ -177,13 +177,13 @@ make
 
 - 旧 130 个用例：121 个逐字节复制自 Hust-Rust，120 个 Rust 方言复制品已删除。
 - 10 个旧种子移至 `legacy/`，不纳入基线，待改写。
-- 新测试组已生成 **182 个用例**：
+- 新测试组已生成 **188 个用例**：
   - M1：80 个（pure 42 + c_stdio 10 + c_math 8 + c_stdlib 8 + c_string 10 + 2 个多行 smoke）
   - M2：33 个（arrays 23 + strings 10）
-  - M3：32 个（classes 19 + inheritance 5 + interfaces 8）
+  - M3：38 个（classes 25 + inheritance 5 + interfaces 8）
   - M4：29 个（enum_match 6 + modules 5 + negative 11 + modules_user 7）
   - C-specific：8 个（指针、C 风格数组、null、sizeof）
-- 正向 171 个，已超过 Hust-Rust 的 122 个正向用例。
+- 正向 177 个，已超过 Hust-Rust 的 122 个正向用例。
 - 2026-11-22 晚基线（历史）：
   - M1：80/80 通过
   - M2：33/33 通过
@@ -198,19 +198,28 @@ make
   - M4：29/29 通过
   - C-specific：8/8 通过
   - 总计：182/182，负向 11/11
+- 2026-12-30 基线（类字段动态数组与 B5 深复制轮）：
+  - M1：80/80 通过
+  - M2：33/33 通过
+  - M3：38/38 通过（新增 `field_dynamic_array`、`field_string_array`、`class_local_vars_and_calls`、`str_int_kv_map`、`class_copy_semantics`、`single_line_members`）
+  - M4：29/29 通过
+  - C-specific：8/8 通过
+  - 总计：188/188，负向 11/11
+- M3 已修复：类方法体解析、value 语义构造/隐式构造、字段/方法/可见性/readonly、clone/moveit、类返回、对象数组、继承、super()、父类字段/方法调用、接口 vtable/handle、接口变量/参数/返回/多态容器、嵌套类扁平化。
+- 2026-12-30 M3/C 修复：类字段 `T[]` 映射为 `HustVec_T`；字段扫描只收类体顶层（局部变量不再混入 struct）；普通方法内 `this.method()` 传 `self` 而非 `&self`；类方法体接入字段动态数组操作与 String 内容比较/字面量包装；含动态数组字段的类生成 `Class_clone` 并在初始化/赋值/参数入口/返回/类元素 push 处复制（B5），`.clone()` 深复制、`.moveit()` 不复制；单行 `{}` 构造与单行单语句方法体可解析。
 - M1 已修复：DEBUG 输出、i8/i16/u8-u64 映射、函数调用被误判、C.* 通配导入、RUST.*/HUST.*/println! 方言错误、`int main`、pass、const、显式转换、for 块更新、单语句循环体、C.stdlib/C.string。
 - M2 已修复：HustVec 运行时、静态 1D/N 维数组、动态 1D/2D/3D 数组、push/pop/len/index、replaceit、切片、const 维度、数组参数、HustString 运行时、String 声明/拼接/比较/长度/参数/返回、String 对象数组、数组返回（out-param 降级）。
 - M3 已修复：类方法体解析、value 语义构造/隐式构造、字段/方法/可见性/readonly、clone/moveit、类返回、对象数组、继承、super()、父类字段/方法调用、接口 vtable/handle、接口变量/参数/返回/多态容器、嵌套类扁平化。
 - M4 已修复：enum 类型注册与成员改写、match/switch/case/块分支、self 弃用、接口类型字、重复构造、先导入才能用 I/O 的负向检查、用户模块/命名空间/use（项目模式、settings.config 路径、依赖链、类模块、别名导入）。
 - C-specific 边界（2026-11-22 owner 确认，暂定先用）：允许指针、C 风格数组、`null`、`sizeof`、C 库调用；`struct` 后续再补。
-- 当前全部测试组通过：182/182，负向 11/11。
+- 当前全部测试组通过：188/188，负向 11/11。
 - 下一步：内存/越界安全闭环、错误处理、C 方言 struct/函数指针、HUST.* 与真实项目级用例。
 
 ---
 
 ## 8. 核心契约测试
 
-`tests/core_contract.sh` 独立于 182 个语言用例，验证 Conductor 核心契约与旧 CLI 兼容：
+`tests/core_contract.sh` 独立于 188 个语言用例，验证 Conductor 核心契约与旧 CLI 兼容：
 
 - `hust_c info` 输出 protocol/name/capabilities
 - `transpile --out-dir` 生成 C 文件与 runtime 头文件
