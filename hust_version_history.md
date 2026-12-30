@@ -17,7 +17,7 @@
 |------|------|----------|----------|
 | Conductor | `hustc` | `0.1.2+20261128130000` | `Conductor/Cargo.toml` |
 | Rust core / Rust 语言核 | `hust_rust` | `0.3.17+20261204174830` | `Hust-Rust/Cargo.toml` |
-| C core / C 语言核 | `hust_c` | `0.1.4.20261204174830` | `Hust-C/main.c` (`HUST_C_VERSION`) |
+| C core / C 语言核 | `hust_c` | `0.1.5.20261230105341` | `Hust-C/main.c` (`HUST_C_VERSION`) |
 | C# core / C# 语言核 | `hust_csharp` | `0.1.8.20261204174830` | `Hust-CSharp/Hust-CSharp.csproj`, `src/Program.cs` |
 | Go core / Go 语言核 | `hust_go` | `0.1.6.20261204174830` | `Hust-Go/src/main.go` |
 
@@ -30,7 +30,7 @@ Hust-Docs 文档仓库没有独立版本号。
 |------|------|
 | Conductor | 76/76 |
 | Hust-Rust | 122 positive + 5 negative + 8 runtime + 63 unit; `--strict` green<br>122 正向 + 5 负向 + 8 运行时 + 63 单元；`--strict` 全绿 |
-| Hust-C | 182/182 total (171 positive + 11 negative)<br>182/182 总计（171 正向 + 11 负向） |
+| Hust-C | 188/188 total (177 positive + 11 negative)<br>188/188 总计（177 正向 + 11 负向） |
 | Hust-CSharp | 119/119 total (107 positive + 12 negative)<br>119/119 总计（107 正向 + 12 负向） |
 | Hust-Go | 156/156 positive + 30/30 negative<br>156/156 正向 + 30/30 负向 |
 
@@ -166,6 +166,7 @@ Additional notes / 补充说明：
 | `0.1.2.20261204131000` | 2026-12-04 | `48c6072` | F4: class-typed parameters registered for method calls; class-returning methods emitted; class-typed locals inside method bodies.<br>F4：类类型参数登记以正确改写方法调用；返回类的方法正常生成；方法体内类类型局部声明。 |
 | `0.1.3.20261204155000` | 2026-12-04 | `b36763f` | R3: `.clone()`/`.moveit()` reduce to the value itself (a C struct is already a value).<br>R3：`.clone()`/`.moveit()` 归约为值本身（C 结构体本就是值）。 |
 | `0.1.4.20261204174830` | 2026-12-04 | `1ab1b82` | Round release stamp after F4/R3; no behavior change.<br>F4/R3 后的轮次收口版本号；无行为变更。 |
+| `0.1.5.20261230105341` | 2026-12-30 | `cb9634d` | Class dynamic-array fields (`HustVec_T`), class-body fixes (C-2/C-3/C-4), single-line members, and B5 deep copy (`Class_clone`) for classes with dynamic-array fields; suite 188/188 + 11 negative.<br>类字段动态数组（`HustVec_T`）、类体修复（C-2/C-3/C-4）、单行成员，以及含动态数组字段类的 B5 深复制（`Class_clone`）；测试 188/188 + 11 负向。 |
 
 ## 6. Hust-CSharp (`hust_csharp`) / C# 语言核
 
@@ -216,6 +217,7 @@ Additional notes / 补充说明：
 | 2026-12-04 | Phoenix trap audit across all four cores; F1–F5 fixed; Rust `0.3.14`–`0.3.16`, C `0.1.2`, C# `0.1.5`.<br>四核复核 Phoenix 陷阱；修复 F1–F5；Rust `0.3.14`–`0.3.16`、C `0.1.2`、C# `0.1.5`。 |
 | 2026-12-04 | Second round: B5 default clone on every core; `.clone()`/`.moveit()` on all cores. Round versions: Rust `0.3.17`, Go `0.1.6`, C# `0.1.8`, C `0.1.4`.<br>第二轮：四核落实 B5 默认 clone；四核支持 `.clone()`/`.moveit()`。收口版本：Rust `0.3.17`、Go `0.1.6`、C# `0.1.8`、C `0.1.4`。 |
 | 2026-12-04 | Documentation round: dev guides, per-core test baselines, and the work log updated to the round versions; no code or version change.<br>文档收口：开发指引、各核测试基线与工作日志同步到本轮版本；不改代码、不升版本。 |
+| 2026-12-30 | C core round: class dynamic-array fields, class-body fixes (C-2/C-3/C-4), single-line members, B5 deep copy on C; C `0.1.5`, suite 188/188 + 11 negative.<br>C 核一轮：类字段动态数组、类体修复（C-2/C-3/C-4）、单行成员、C 核 B5 深复制；C `0.1.5`，测试 188/188 + 11 负向。 |
 
 ## 9. Maintenance / 维护方法
 

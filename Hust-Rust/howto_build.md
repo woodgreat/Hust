@@ -123,7 +123,7 @@ The old `hust` binary is retired. Update existing scripts by replacing
 Current core versions:
 - Conductor (`hustc`): 0.1.2.20261128130000
 - Rust core (`hust_rust`): 0.3.17.20261204174830
-- C core (`hust_c`): 0.1.4.20261204174830
+- C core (`hust_c`): 0.1.5.20261230105341
 - C# core (`hust_csharp`): 0.1.8.20261204174830
 - Go core (`hust_go`): 0.1.6.20261204174830
 
