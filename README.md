@@ -46,6 +46,21 @@ hustc --cores
 - `hust_work/hust_core/hust_csharp/` - C# 核心（dll + 启动器）
 - `hust_work/hust_core/hust_go/` - Go 核心
 
+### 预编译二进制安装（Windows，次一级平台）
+
+GNU/Linux 是主平台，继续使用上面的源码安装 `./install.sh`。Windows x64 预编译包
+是次一级安装方式，包内只含 `hustc.exe` 与 Rust 语言核；C/C#/Go 核不包含，
+`hustc --cores` 会把它们列为 `unavailable`。发行包写到仓库外的
+`../output/windows/<Hust版本号>/`（不进 git），打包与安装规则见
+`../Hust-Docs/binary_release/README.md`。
+
+GNU/Linux is the primary platform and keeps using the source installer
+`./install.sh`. The Windows x64 prebuilt package is a secondary installation
+method containing `hustc.exe` and the Rust core only; C/C#/Go cores are not
+included and `hustc --cores` reports them as `unavailable`. Packages are written
+outside the repository to `../output/windows/<Hust version>/` (not tracked by
+git). Packaging and install rules: `../Hust-Docs/binary_release/README.md`.
+
 ### 单独构建各部件
 
 ```bash
