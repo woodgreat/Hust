@@ -46,20 +46,34 @@ hustc --cores
 - `hust_work/hust_core/hust_csharp/` - C# 核心（dll + 启动器）
 - `hust_work/hust_core/hust_go/` - Go 核心
 
-### 预编译二进制安装（Windows，次一级平台）
+### 预编译二进制安装（第二种方式）
 
-GNU/Linux 是主平台，继续使用上面的源码安装 `./install.sh`。Windows x64 预编译包
-是次一级安装方式，包内只含 `hustc.exe` 与 Rust 语言核；C/C#/Go 核不包含，
-`hustc --cores` 会把它们列为 `unavailable`。发行包写到仓库外的
-`../output/windows/<Hust版本号>/`（不进 git），打包与安装规则见
-`../Hust-Docs/binary_release/README.md`。
+预编译包写到仓库外的 `../output/<平台>/<Hust版本号>/`（不进 git），安装后的
+布局与源码安装一致：
 
-GNU/Linux is the primary platform and keeps using the source installer
-`./install.sh`. The Windows x64 prebuilt package is a secondary installation
-method containing `hustc.exe` and the Rust core only; C/C#/Go cores are not
-included and `hustc --cores` reports them as `unavailable`. Packages are written
-outside the repository to `../output/windows/<Hust version>/` (not tracked by
-git). Packaging and install rules: `../Hust-Docs/binary_release/README.md`.
+- **Linux x64**：`../output/linux/<Hust版本号>/`，包含 `hustc` 与 Rust/C/C#/Go
+  四个语言核；运行包内 `./install.sh`，默认装到 `$HOME/.local/bin`，支持
+  `--prefix` 与 `--add-to-path`。
+- **Windows x64**（次一级平台）：`../output/windows/<Hust版本号>/`，只包含
+  `hustc.exe` 与 Rust 语言核；C/C#/Go 核不包含，`hustc --cores` 会把它们列为
+  `unavailable`。运行包内 `install.ps1` / `install.cmd`。
+
+打包、安装与总版本号规则见 `../Hust-Docs/binary_release/README.md`。
+
+Prebuilt packages are written outside the repository to
+`../output/<platform>/<Hust version>/` (not tracked by git), and install into the
+same layout as the source installer:
+
+- **Linux x64**: `../output/linux/<Hust version>/` contains `hustc` and all four
+  language cores (Rust/C/C#/Go). Run `./install.sh` from the package; the default
+  prefix is `$HOME/.local/bin`, with `--prefix` and `--add-to-path` options.
+- **Windows x64** (secondary platform): `../output/windows/<Hust version>/`
+  contains `hustc.exe` and the Rust core only; C/C#/Go cores are not included and
+  `hustc --cores` reports them as `unavailable`. Run `install.ps1` / `install.cmd`
+  from the package.
+
+Packaging, installation and total-version rules:
+`../Hust-Docs/binary_release/README.md`.
 
 ### 单独构建各部件
 
